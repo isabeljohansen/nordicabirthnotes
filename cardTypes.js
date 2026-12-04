@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261203p';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203p';
+import { db, uid } from './db.js?v=20261203q';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203q';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -529,7 +529,7 @@ export const CARD_TYPES = {
     createData: () => ({ blobId: null, filename: '' }),
     render(card, body, ctx) {
       body.innerHTML = '';
-      if (!card.data.blobId) {
+      if (!card.data.blobId && !card.data.src) {
         body.appendChild(makeFilePicker('image/*', async (file) => {
           const blobId = uid();
           await db.putBlob(blobId, file, { filename: file.name, mimeType: file.type });
@@ -555,9 +555,19 @@ export const CARD_TYPES = {
         card.data.sized = true;
         ctx.setCardSize(card, Math.round(nw * scale), Math.round(nh * scale));
       };
-      getBlobUrl(card.data.blobId).then((url) => {
-        if (url) img.src = url;
-      });
+      if (card.data.blobId) {
+        getBlobUrl(card.data.blobId).then((url) => {
+          if (url) img.src = url;
+        });
+      } else {
+        // A picture shown straight from a website (one that didn't allow saving a copy).
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => {
+          body.innerHTML = '';
+          body.appendChild(el('div', 'image-missing', { text: 'This picture is no longer available on its website.' }));
+        };
+        img.src = card.data.src;
+      }
       body.appendChild(img);
     },
   },

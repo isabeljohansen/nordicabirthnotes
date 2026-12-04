@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203p';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203p';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203p';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203q';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203q';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203q';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -807,6 +807,57 @@ async function addCard(type, opts = {}) {
   }
   if (!opts.quiet) record({ type: 'add', card });
   return card;
+}
+
+// ---------- Images dragged from websites ----------
+
+// The best picture in dragged web content: the largest size offered in srcset, else src.
+function imageFromHtml(html) {
+  if (!html) return '';
+  const doc = new DOMParser().parseFromString(html, 'text/html'); // parsed only, never run
+  const img = doc.querySelector('img');
+  if (!img) return '';
+  let best = img.getAttribute('src') || '';
+  let bestW = 0;
+  for (const part of (img.getAttribute('srcset') || '').split(',')) {
+    const [u, d] = part.trim().split(/\s+/);
+    const w = d && d.endsWith('w') ? parseFloat(d) : d && d.endsWith('x') ? parseFloat(d) * 1000 : 1;
+    if (u && w > bestW) { best = u; bestW = w; }
+  }
+  try { return new URL(best, img.baseURI === 'about:blank' ? undefined : img.baseURI).href; } catch { return /^(https?:|data:image)/i.test(best) ? best : ''; }
+}
+
+function looksLikeImage(url) {
+  return /^data:image\//i.test(url) || /^https?:\/\/\S+\.(jpe?g|png|gif|webp|avif|svg)(\?\S*)?$/i.test(url);
+}
+
+function fileNameFromUrl(url, type) {
+  if (/^data:/i.test(url)) return 'image.' + ((type || '').split('/')[1] || 'png');
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+    if (/\.[a-z0-9]{2,5}$/i.test(last)) return last;
+    return (last || 'image') + '.' + ((type || 'image/jpeg').split('/')[1] || 'jpg');
+  } catch { return 'image.jpg'; }
+}
+
+// Save a copy of the picture to the board when the website allows it; otherwise show it
+// straight from the website.
+async function addWebImage(url, point) {
+  let blob = null;
+  try {
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (res.ok) {
+      const b = await res.blob();
+      if (b.type.startsWith('image/')) blob = b;
+    }
+  } catch { blob = null; }
+  if (blob) {
+    const file = new File([blob], fileNameFromUrl(url, blob.type), { type: blob.type });
+    await addFileCard(file, point);
+    return;
+  }
+  await addCard('image', { center: point, data: { blobId: null, src: url, filename: fileNameFromUrl(url) } });
+  showToast('Added from the website. That site doesn\u2019t allow saving a copy, so it loads from there.');
 }
 
 // Any file becomes the matching card: images -> image, audio -> audio player,
@@ -1720,24 +1771,47 @@ function wireGlobalEvents() {
   window.addEventListener('resize', () => applyView());
 
   // Drag files in from Finder, another app, or a browser tab and drop them onto the board.
+  // Drop files from Finder, or images, links and text dragged from any website.
+  const DROP_TYPES = ['Files', 'text/uri-list', 'text/html', 'text/plain'];
+  const intoTextField = (e) => e.target instanceof Element && !!e.target.closest('[contenteditable], input, textarea');
   els.viewport.addEventListener('dragover', (e) => {
-    if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    if (!e.dataTransfer) return;
+    const types = Array.from(e.dataTransfer.types);
+    if (!types.some((t) => DROP_TYPES.includes(t))) return;
+    if (!types.includes('Files') && intoTextField(e)) return; // dropping text into a note: let it
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   });
   els.viewport.addEventListener('drop', async (e) => {
-    const files = e.dataTransfer ? Array.from(e.dataTransfer.files || []) : [];
-    if (files.length === 0) return;
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    const files = Array.from(dt.files || []);
+    if (!files.length && intoTextField(e)) return;
+    // Read everything now: drag data is only readable during this event.
+    const html = dt.getData('text/html') || '';
+    const uri = (dt.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || '';
+    const text = dt.getData('text/plain') || '';
+    if (!files.length && !html && !uri && !text.trim()) return;
     e.preventDefault();
     const rect = els.viewport.getBoundingClientRect();
     let point = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     try {
-      for (const file of files) {
-        await addFileCard(file, point);
-        point = { x: point.x + 30, y: point.y + 30 };
+      if (files.length) {
+        for (const file of files) {
+          await addFileCard(file, point);
+          point = { x: point.x + 30, y: point.y + 30 };
+        }
+        return;
       }
+      const imageUrl = imageFromHtml(html) || (looksLikeImage(uri) ? uri : '') || (looksLikeImage(text.trim()) ? text.trim() : '');
+      if (imageUrl) {
+        await addWebImage(imageUrl, point);
+        return;
+      }
+      const { type, data, size } = cardForText(uri || text);
+      await addCard(type, { center: point, data, size });
     } catch (err) {
-      showToast("Couldn't add that file: " + (err.message || err));
+      showToast("Couldn't add that: " + (err.message || err));
     }
   });
 

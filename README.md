@@ -87,6 +87,10 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
     the mouse moves with no button held), so nothing can stay "stuck" to the cursor.
   - Drop files from Finder or another app straight onto the board (images, audio
     and PDFs/documents each become the matching card).
+  - Drag things straight from a website (Pinterest, Google Images, an article…):
+    a picture becomes an image card (the board keeps its own copy when the website
+    allows it, otherwise it shows the picture from the website), a link becomes a link
+    card (YouTube/Vimeo become video cards), and selected text becomes a note.
   - Copy something and press Cmd+V (Ctrl+V on Windows) on the board: a copied
     image or screenshot becomes an image card, a link becomes a link card (YouTube
     and Vimeo links become video cards), and any other text becomes a notepad. It
