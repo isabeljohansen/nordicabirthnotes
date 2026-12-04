@@ -92,11 +92,15 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
     and Vimeo links become video cards), and any other text becomes a notepad. It
     lands where your cursor is. Pasting inside a note or comment just pastes text
     there, as usual.
-- **Canvas** — drag the background to pan; scroll to pan, or Ctrl/Cmd+scroll (or
-  pinch) to zoom. The board only reaches as far as your cards plus a little room, so
-  you can't scroll your cards out of sight. Drag a card to the edge of the screen and
-  the board scrolls that way and grows. The % button in the header recenters on your
-  cards (zooming out if needed to show them all).
+- **Canvas** — the board shows an arrow cursor. Drag on an empty spot to draw a box and
+  select every card it touches; Shift+click adds or removes a card; Cmd+A selects all.
+  Everything selected moves, deletes, copies, pastes and duplicates together (and undoes
+  together). To move around the board: scroll (two fingers on a trackpad), hold the space
+  bar and drag, or drag with the middle mouse button; on a touch screen, drag with a
+  finger. Ctrl/Cmd+scroll (or pinch) zooms. The board only reaches as far as your cards
+  plus a little room, so you can't scroll your cards out of sight. Drag a card to the edge
+  of the screen and the board scrolls that way and grows. The % button in the header
+  recenters on your cards (zooming out if needed to show them all).
 - **Storage** — your boards, cards, and uploaded files live in Supabase, gated by
   Row Level Security so only your logged-in account can ever read or write them.
 - **Shared with the NARM quiz** — the quiz uses the same Supabase project and the

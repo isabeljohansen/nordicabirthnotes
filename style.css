@@ -403,7 +403,7 @@ svg { display: block; }
   background-color: var(--board-bg);
   background-image: radial-gradient(var(--grid-dot) 1.4px, transparent 1.4px);
   background-size: 28px 28px;
-  cursor: grab;
+  cursor: default;
   /* Dragging the canvas or a card must never start the browser's native text/
      image selection (that's what tinted images grey while panning). Editable
      text stays selectable below. */
@@ -416,7 +416,20 @@ svg { display: block; }
   -webkit-user-select: text;
   user-select: text;
 }
-#canvas-viewport.panning { cursor: grabbing; }
+#canvas-viewport.space-pan, #canvas-viewport.space-pan .card { cursor: grab; }
+#canvas-viewport.panning, #canvas-viewport.panning .card { cursor: grabbing; }
+.marquee {
+  position: absolute;
+  z-index: 50;
+  border: 1px solid var(--topbar);
+  background: rgba(93, 120, 135, 0.08);
+  border-radius: 2px;
+  pointer-events: none;
+}
+/* With several cards selected, the single-card tools (trash, resize) step aside. */
+#world.multi-select .card.selected .card-trash,
+#world.multi-select .card.selected .resize-handle { display: none; }
+#world.multi-select .card.selected [contenteditable] { cursor: default; }
 
 #world {
   position: absolute;

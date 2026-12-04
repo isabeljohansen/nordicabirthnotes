@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203o';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203o';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203o';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203p';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203p';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203p';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -685,7 +685,9 @@ async function loadBoard(boardId) {
   if (currentBoard && currentBoard.id === boardId) return; // already showing (or loading) it
 
   const seq = ++loadSeq;
+  selectedIds.clear();
   selectedCardId = null;
+  els.world.classList.remove('multi-select');
   currentBoard = target;
   revealBoard(target);
   localStorage.setItem(LAST_BOARD_KEY, boardId);
@@ -787,7 +789,7 @@ async function addCard(type, opts = {}) {
   // whatever card had the cursor before. Saves for a card are ordered, so this is safe.
   cards.set(card.id, card);
   renderCard(card);
-  selectCard(card);
+  if (!opts.quiet) selectCard(card);
   if (opts.edit && CARDS_TYPED_INTO.has(type)) {
     const field = cardEls.get(card.id)?.querySelector('[contenteditable]');
     if (field) field.focus();
@@ -799,11 +801,11 @@ async function addCard(type, opts = {}) {
     if (el) el.remove();
     cards.delete(card.id);
     cardEls.delete(card.id);
-    if (selectedCardId === card.id) selectedCardId = null;
+    deselect(card.id);
     showToast("Couldn't add that: " + (err.message || err));
     return null;
   }
-  record({ type: 'add', card });
+  if (!opts.quiet) record({ type: 'add', card });
   return card;
 }
 
@@ -926,57 +928,81 @@ function cardAsText(card) {
     default: return d.title || d.filename || CARD_TYPES[card.type].label;
   }
 }
-function copyCard(card) {
-  const { _editing, ...data } = card.data || {};
-  const snap = {
-    type: card.type,
-    w: card.w,
-    h: card.h,
-    data: JSON.parse(JSON.stringify(data)),
-    // Never empty, so a paste can recognise it.
-    text: cardAsText(card) || CARD_TYPES[card.type].label,
-  };
+// A copy holds one or more cards, with their layout relative to each other.
+function copyCards(list) {
+  const x0 = Math.min(...list.map((c) => c.x));
+  const y0 = Math.min(...list.map((c) => c.y));
+  const items = list.map((card) => {
+    const { _editing, ...data } = card.data || {};
+    return { type: card.type, w: card.w, h: card.h, dx: card.x - x0, dy: card.y - y0, data: JSON.parse(JSON.stringify(data)) };
+  });
+  // Never empty, so a paste can recognise it.
+  const text = list.map((c) => cardAsText(c) || CARD_TYPES[c.type].label).join('\n\n');
+  const snap = { items, text };
   copiedCard = snap;
   try { localStorage.setItem(CARD_CLIP_KEY, JSON.stringify(snap)); } catch { /* ignore */ }
   return snap;
 }
 
-async function pasteCard(snap, center) {
-  const data = JSON.parse(JSON.stringify(snap.data || {}));
-  if (data.blobId) {
-    // Each card gets its own copy of the file, so deleting one never affects the other.
-    const newId = uid();
-    const ok = await db.copyBlob(data.blobId, newId);
-    if (!ok) throw new Error('the file could not be copied');
-    data.blobId = newId;
+// Older copies (from before several cards could be copied) held a single card.
+const snapItems = (snap) => (snap.items ? snap.items : [{ type: snap.type, w: snap.w, h: snap.h, dx: 0, dy: 0, data: snap.data }]);
+
+async function pasteCards(snap, center) {
+  const items = snapItems(snap).filter((it) => CARD_TYPES[it.type]);
+  if (!items.length) return;
+  const at = center || pastePoint();
+  const gw = Math.max(...items.map((it) => it.dx + it.w));
+  const gh = Math.max(...items.map((it) => it.dy + it.h));
+  const made = [];
+  for (const it of items) {
+    const data = JSON.parse(JSON.stringify(it.data || {}));
+    if (data.blobId) {
+      // Each card gets its own copy of the file, so deleting one never affects the other.
+      const newId = uid();
+      if (!(await db.copyBlob(data.blobId, newId))) {
+        showToast("Couldn't copy one of the files, so that card was skipped");
+        continue;
+      }
+      data.blobId = newId;
+    }
+    const c = { x: at.x - gw / 2 + it.dx + it.w / 2, y: at.y - gh / 2 + it.dy + it.h / 2 };
+    const card = await addCard(it.type, { center: c, data, size: { w: it.w, h: it.h }, quiet: true });
+    if (card) made.push(card);
   }
-  const card = await addCard(snap.type, { center: center || pastePoint(), data, size: { w: snap.w, h: snap.h } });
-  if (card) showToast('Pasted');
+  if (!made.length) return;
+  const parts = made.map((card) => ({ type: 'add', card }));
+  record(parts.length === 1 ? parts[0] : { type: 'group', parts, undone: 'Paste undone', redone: 'Pasted again' });
+  setSelection(made.map((c) => c.id));
+  showToast(made.length === 1 ? 'Pasted' : `Pasted ${made.length} cards`);
 }
 
-function duplicateCard(card) {
-  const snap = copyCard(card);
-  const center = { x: card.x + card.w / 2 + 30, y: card.y + card.h / 2 + 30 };
-  pasteCard(snap, center).catch((err) => showToast("Couldn't duplicate that: " + (err.message || err)));
+function duplicateCards(list) {
+  if (!list.length) return;
+  const snap = copyCards(list);
+  const x0 = Math.min(...list.map((c) => c.x)), y0 = Math.min(...list.map((c) => c.y));
+  const x1 = Math.max(...list.map((c) => c.x + c.w)), y1 = Math.max(...list.map((c) => c.y + c.h));
+  const center = { x: (x0 + x1) / 2 + 30, y: (y0 + y1) / 2 + 30 };
+  pasteCards(snap, center).catch((err) => showToast("Couldn't duplicate that: " + (err.message || err)));
 }
 
-const selectedCardForCopy = (target) => {
-  if (els.appRoot.classList.contains('hidden') || !currentBoard || !selectedCardId) return null;
-  if (target instanceof Element && target.closest('[contenteditable], input, textarea')) return null;
+const selectedForCopy = (target) => {
+  if (els.appRoot.classList.contains('hidden') || !currentBoard || !selectedIds.size) return [];
+  if (target instanceof Element && target.closest('[contenteditable], input, textarea')) return [];
   const sel = window.getSelection();
-  if (sel && sel.toString()) return null; // copying selected text, as usual
-  return cards.get(selectedCardId) || null;
+  if (sel && sel.toString()) return []; // copying selected text, as usual
+  return selectedCards();
 };
+const copiedMessage = (n) => (n === 1 ? 'Copied' : `Copied ${n} cards`) + '. Open any board and press ' + (isMac ? 'Cmd' : 'Ctrl') + '+V to paste.';
 
 document.addEventListener('copy', (e) => {
-  const card = selectedCardForCopy(e.target);
-  if (!card || !e.clipboardData) return;
-  const snap = copyCard(card);
+  const list = selectedForCopy(e.target);
+  if (!list.length || !e.clipboardData) return;
+  const snap = copyCards(list);
   e.preventDefault();
   e.clipboardData.setData('text/plain', snap.text);
   try { e.clipboardData.setData(CARD_MIME, JSON.stringify(snap)); } catch { /* some browsers allow plain text only */ }
   copyEventFired = true;
-  showToast('Copied. Open any board and press ' + (isMac ? 'Cmd' : 'Ctrl') + '+V to paste.');
+  showToast(copiedMessage(list.length));
 });
 
 document.addEventListener('paste', (e) => {
@@ -994,9 +1020,9 @@ document.addEventListener('paste', (e) => {
   let snap = null;
   try { snap = JSON.parse(cd.getData(CARD_MIME) || 'null'); } catch { snap = null; }
   if (!snap && copiedCard && !files.length && text === copiedCard.text) snap = copiedCard;
-  if (snap && CARD_TYPES[snap.type]) {
+  if (snap && snapItems(snap).some((it) => CARD_TYPES[it.type])) {
     e.preventDefault();
-    pasteCard(snap).catch((err) => showToast("Couldn't paste that: " + (err.message || err)));
+    pasteCards(snap).catch((err) => showToast("Couldn't paste that: " + (err.message || err)));
     return;
   }
   if (!files.length && !text.trim()) return;
@@ -1090,7 +1116,16 @@ function renderCard(card) {
     pressedOnSelected = selectedCardId === card.id;
     const active = document.activeElement;
     if (active && isEditingField(active) && !active.contains(e.target) && !e.target.closest('.format-bar')) active.blur();
-    selectCard(card);
+    if (e.shiftKey) {
+      // Shift+click adds a card to the selection, or takes it out.
+      const ids = new Set(selectedIds);
+      if (ids.has(card.id)) ids.delete(card.id); else ids.add(card.id);
+      setSelection(ids);
+      pressedOnSelected = false;
+    } else if (!selectedIds.has(card.id)) {
+      selectCard(card);
+    }
+    // (Pressing a card that's part of a group keeps the group, so dragging moves them all.)
     bringToFront(card, el);
   }, true);
 }
@@ -1190,6 +1225,8 @@ function wireBodyDrag(card, el, body) {
     if (!isPrimaryPress(e) || isNativeControl(e.target)) return;
     const editable = e.target.closest('[contenteditable]');
     if (editable && document.activeElement === editable) return; // already editing: native text editing
+    if (spaceDown) return; // space+drag pans the board, even over a card
+    if (!selectedIds.has(card.id)) return; // shift+click just took it out of the selection
     const wasSelected = pressedOnSelected;
     e.preventDefault();
     const startX = e.clientX;
@@ -1198,18 +1235,24 @@ function wireBodyDrag(card, el, body) {
     const originY = card.y;
     const viewX0 = view.x;
     const viewY0 = view.y;
+    // Everything selected moves together.
+    const group = selectedCards();
+    const origins = new Map(group.map((c) => [c.id, { x: c.x, y: c.y }]));
     let dragging = false;
     let lastEv = null;
     let edgeTimer = null;
 
     // Keep the card under the pointer, even while the board scrolls underneath it.
     const place = () => {
-      const dx = lastEv.clientX - startX - (view.x - viewX0);
-      const dy = lastEv.clientY - startY - (view.y - viewY0);
-      card.x = originX + dx / view.scale;
-      card.y = originY + dy / view.scale;
-      el.style.left = card.x + 'px';
-      el.style.top = card.y + 'px';
+      const dx = (lastEv.clientX - startX - (view.x - viewX0)) / view.scale;
+      const dy = (lastEv.clientY - startY - (view.y - viewY0)) / view.scale;
+      for (const c of group) {
+        const o = origins.get(c.id);
+        c.x = o.x + dx;
+        c.y = o.y + dy;
+        const cel = cardEls.get(c.id);
+        if (cel) { cel.style.left = c.x + 'px'; cel.style.top = c.y + 'px'; }
+      }
     };
     // Dragging a card to the edge of the screen scrolls the board that way, and the
     // board grows to make room.
@@ -1247,9 +1290,13 @@ function wireBodyDrag(card, el, body) {
         if (dragging) {
           if (view.x !== viewX0 || view.y !== viewY0) persistView();
           if (card.x !== originX || card.y !== originY) {
-            record({ type: 'move', cardId: card.id, from: { x: originX, y: originY }, to: { x: card.x, y: card.y } });
+            const parts = group.map((c) => ({ type: 'move', cardId: c.id, from: origins.get(c.id), to: { x: c.x, y: c.y } }));
+            record(parts.length === 1 ? parts[0] : { type: 'group', parts, undone: 'Move undone', redone: 'Moved again' });
           }
+          for (const c of group) if (c !== card) db.putCard(c);
           db.putCard(card);
+        } else if (selectedIds.size > 1 && !ev.shiftKey && ev.type === 'pointerup') {
+          selectCard(card); // a plain click on one card of a group selects just that card
         } else if (editable && wasSelected && ev.type === 'pointerup') {
           placeCaretAt(editable, ev.clientX, ev.clientY);
         }
@@ -1307,18 +1354,36 @@ async function cleanupCardBlobs(card) {
 
 // ---------- Selection, delete key, undo ----------
 
+// Selection: one card or several. `selectedCardId` is the card when exactly one is
+// selected (text editing, the trash button and resizing only apply then).
 let selectedCardId = null;
-let pressedOnSelected = false; // was the card already selected when the current press began?
+const selectedIds = new Set();
+let pressedOnSelected = false; // was the card already selected (alone) when the current press began?
+
+function refreshSelection() {
+  selectedCardId = selectedIds.size === 1 ? [...selectedIds][0] : null;
+  els.world.classList.toggle('multi-select', selectedIds.size > 1);
+}
+function setSelection(ids) {
+  const next = new Set(ids);
+  for (const id of selectedIds) if (!next.has(id)) cardEls.get(id)?.classList.remove('selected');
+  selectedIds.clear();
+  for (const id of next) {
+    if (!cards.has(id)) continue;
+    selectedIds.add(id);
+    cardEls.get(id)?.classList.add('selected');
+  }
+  refreshSelection();
+}
+function deselect(id) {
+  if (!selectedIds.delete(id)) return;
+  cardEls.get(id)?.classList.remove('selected');
+  refreshSelection();
+}
+const selectedCards = () => [...selectedIds].map((id) => cards.get(id)).filter(Boolean);
 
 function selectCard(card) {
-  const next = card ? card.id : null;
-  if (selectedCardId === next) return;
-  if (selectedCardId) {
-    const prev = cardEls.get(selectedCardId);
-    if (prev) prev.classList.remove('selected');
-  }
-  selectedCardId = next;
-  if (next) cardEls.get(next)?.classList.add('selected');
+  setSelection(card ? [card.id] : []);
 }
 
 const isEditingField = (node) => !!(node && node.closest && node.closest('[contenteditable], input, textarea, select'));
@@ -1340,6 +1405,7 @@ function updateUndoButtons() {
 }
 
 function forgetEntry(entry) {
+  if (entry.parts) entry.parts.forEach(forgetEntry);
   clearTimeout(entry.fileTimer);
   if (entry.cardGone) cleanupCardBlobs(entry.card).catch(() => {});
 }
@@ -1350,8 +1416,9 @@ function setGone(entry, gone) {
   clearTimeout(entry.fileTimer);
   if (gone && entry.card.data && entry.card.data.blobId) {
     entry.fileTimer = setTimeout(() => {
-      undoStack = undoStack.filter((e) => e !== entry);
-      redoStack = redoStack.filter((e) => e !== entry);
+      const holds = (e) => e === entry || (e.parts && e.parts.includes(entry));
+      undoStack = undoStack.filter((e) => !holds(e));
+      redoStack = redoStack.filter((e) => !holds(e));
       forgetEntry(entry);
       updateUndoButtons();
     }, FILE_KEEP_MS);
@@ -1381,9 +1448,9 @@ function placeCardEl(card) {
 async function takeCardOff(card) {
   const el = cardEls.get(card.id);
   if (el) el.remove();
+  deselect(card.id);
   cards.delete(card.id);
   cardEls.delete(card.id);
-  if (selectedCardId === card.id) selectedCardId = null;
   await db.deleteCard(card.id);
 }
 async function putCardBack(card) {
@@ -1397,6 +1464,12 @@ async function putCardBack(card) {
 
 // Each kind of change knows how to go back and forward again.
 const CHANGES = {
+  // Several changes made at once (moving or deleting a selection, pasting a group).
+  group: {
+    async back(e) { for (const part of [...e.parts].reverse()) await CHANGES[part.type].back(part); },
+    async forward(e) { for (const part of e.parts) await CHANGES[part.type].forward(part); },
+    undone: 'Undone', redone: 'Redone',
+  },
   move: {
     async back(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.from); placeCardEl(c); await db.putCard(c); } },
     async forward(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.to); placeCardEl(c); await db.putCard(c); } },
@@ -1430,7 +1503,8 @@ async function stepHistory(from, to, dir) {
   try {
     await CHANGES[entry.type][dir === 'undo' ? 'back' : 'forward'](entry);
     to.push(entry);
-    showToast(CHANGES[entry.type][dir === 'undo' ? 'undone' : 'redone']);
+    const msgs = entry.undone ? entry : CHANGES[entry.type];
+    showToast(dir === 'undo' ? msgs.undone : msgs.redone);
   } catch (err) {
     from.splice(i, 0, entry);
     showToast("Couldn't " + dir + ' that: ' + (err.message || err));
@@ -1441,6 +1515,29 @@ async function stepHistory(from, to, dir) {
 }
 const undo = () => stepHistory(undoStack, redoStack, 'undo');
 const redo = () => stepHistory(redoStack, undoStack, 'redo');
+
+async function removeCards(list) {
+  if (list.length === 1) return removeCard(list[0]);
+  const parts = [];
+  for (const card of list) {
+    try {
+      await takeCardOff(card);
+    } catch (err) {
+      if (currentBoard && card.boardId === currentBoard.id && !cards.has(card.id)) {
+        cards.set(card.id, card);
+        renderCard(card);
+      }
+      showToast("Couldn't delete that: " + (err.message || err));
+      continue;
+    }
+    const part = { type: 'delete', card };
+    setGone(part, true);
+    parts.push(part);
+  }
+  if (!parts.length) return;
+  record({ type: 'group', parts, undone: 'Restored', redone: 'Deleted again' });
+  showToast(`Deleted ${parts.length} cards`, { label: 'Undo', onClick: undo });
+}
 
 async function removeCard(card) {
   const entry = { type: 'delete', card };
@@ -1470,48 +1567,103 @@ document.addEventListener('keydown', (e) => {
   }
   if (editing) return; // Delete/Backspace/Cmd+Z belong to the text being edited
   // Backspace counts too: on a Mac the key labelled "delete" sends Backspace.
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedCardId) {
-    const card = cards.get(selectedCardId);
-    if (card) {
-      e.preventDefault();
-      removeCard(card);
-    }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size) {
+    e.preventDefault();
+    removeCards(selectedCards());
+    return;
+  }
+  if (e.key === ' ' && !e.repeat) {
+    e.preventDefault();
+    spaceDown = true;
+    els.viewport.classList.add('space-pan');
     return;
   }
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
-  if (mod && !e.shiftKey && key === 'c' && selectedCardId) {
+  if (mod && !e.shiftKey && key === 'a') {
+    e.preventDefault();
+    setSelection(cards.keys());
+    return;
+  }
+  if (mod && !e.shiftKey && key === 'c' && selectedIds.size) {
     // The copy event normally does the work; if a browser skips it (nothing selected
-    // on the page), copy the card here instead.
+    // on the page), copy the cards here instead.
     copyEventFired = false;
-    const card = cards.get(selectedCardId);
+    const list = selectedCards();
     setTimeout(() => {
-      if (copyEventFired || !card) return;
-      const snap = copyCard(card);
+      if (copyEventFired || !list.length) return;
+      const snap = copyCards(list);
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(snap.text).catch(() => {});
-      showToast('Copied. Open any board and press ' + (isMac ? 'Cmd' : 'Ctrl') + '+V to paste.');
+      showToast(copiedMessage(list.length));
     }, 0);
     return;
   }
-  if (mod && !e.shiftKey && key === 'd' && selectedCardId) {
+  if (mod && !e.shiftKey && key === 'd' && selectedIds.size) {
     e.preventDefault();
-    const card = cards.get(selectedCardId);
-    if (card) duplicateCard(card);
+    duplicateCards(selectedCards());
     return;
   }
   if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.metaKey))) { e.preventDefault(); redo(); }
 });
 
+document.addEventListener('keyup', (e) => {
+  if (e.key === ' ') { spaceDown = false; els.viewport.classList.remove('space-pan'); }
+});
+window.addEventListener('blur', () => { spaceDown = false; els.viewport.classList.remove('space-pan'); });
+
 // ---------- Pan & zoom ----------
+// Dragging on the empty board draws a selection box. To move around: scroll (two
+// fingers on a trackpad), hold the space bar and drag, drag with the middle mouse
+// button, or drag with a finger on a touch screen.
+let spaceDown = false;
+
+// Draw a box on the empty board to select every card it touches. Shift adds to the
+// current selection. A plain click on the empty board clears the selection.
+function startMarquee(e) {
+  const rect = els.viewport.getBoundingClientRect();
+  const startX = e.clientX - rect.left;
+  const startY = e.clientY - rect.top;
+  const base = e.shiftKey ? new Set(selectedIds) : new Set();
+  if (!e.shiftKey) selectCard(null);
+  let box = null;
+  trackDrag(e, els.viewport, {
+    onMove(ev) {
+      const x = ev.clientX - rect.left;
+      const y = ev.clientY - rect.top;
+      if (!box) {
+        if (Math.abs(x - startX) < DRAG_THRESHOLD && Math.abs(y - startY) < DRAG_THRESHOLD) return;
+        box = document.createElement('div');
+        box.className = 'marquee';
+        els.viewport.appendChild(box);
+      }
+      const l = Math.min(x, startX), t = Math.min(y, startY);
+      const w = Math.abs(x - startX), h = Math.abs(y - startY);
+      Object.assign(box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
+      const a = screenToWorld(l, t);
+      const b = screenToWorld(l + w, t + h);
+      const ids = new Set(base);
+      for (const c of cards.values()) {
+        if (c.x < b.x && c.x + c.w > a.x && c.y < b.y && c.y + c.h > a.y) ids.add(c.id);
+      }
+      setSelection(ids);
+    },
+    onEnd() {
+      if (box) box.remove();
+    },
+  });
+}
 
 function wireGlobalEvents() {
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target !== els.viewport && e.target !== els.world) return;
-    if (!isPrimaryPress(e)) return;
-    selectCard(null);
+    if (!spaceDown && e.target !== els.viewport && e.target !== els.world) return;
+    const pan = spaceDown || e.button === 1 || e.pointerType === 'touch';
+    if (!pan && !isPrimaryPress(e)) return;
+    if (e.button === 1) e.preventDefault();
     const active = document.activeElement;
     if (active && isEditingField(active)) active.blur();
+    if (!pan) { startMarquee(e); return; }
+    if (!spaceDown) selectCard(null);
     els.viewport.classList.add('panning');
     const startX = e.clientX;
     const startY = e.clientY;

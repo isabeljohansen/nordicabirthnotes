@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261203o';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203o';
+import { db, uid } from './db.js?v=20261203p';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203p';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
