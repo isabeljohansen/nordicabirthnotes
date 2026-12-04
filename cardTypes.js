@@ -1,4 +1,4 @@
-import { db, uid } from './db.js';
+import { db, uid } from './db.js?v=20261203b';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();

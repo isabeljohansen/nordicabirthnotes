@@ -97,3 +97,10 @@ Supabase's free tier pauses a project after 7 days with no activity — the app 
 just show a connection error until you wake it back up with one click in the
 Supabase dashboard. Nothing is lost, it just needs a nudge if you haven't opened
 the board in a while.
+
+## Updating the app
+
+Browsers keep a copy of the app's files for a while. When you change any `.js` or
+`.css` file, bump the `?v=` number everywhere it appears (in `index.html`, the
+`import` lines at the top of `app.js`, `cardTypes.js` and `db.js`) so every device
+loads the new version straight away. Keep the number identical in every file.
