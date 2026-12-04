@@ -51,7 +51,7 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
   - There are no sub-boards: every board is a full-size tile. (The `parent_id` column
     in `schema.sql` is left in place but no longer used.)
   - Colors and icons need two columns on the boards table (the `color` and `icon` lines
-    in `schema.sql`). Icons are from Tabler Icons (MIT License), in `icons.js`.
+    in `schema.sql`). Icons are in `icons.js`: Isabel's own drawings first, then Tabler Icons (MIT License).
 - **Cards** — add from the toolbar: Notepad, Comment, Checklist, Link, Table, Color
   swatch, Image, Document, Audio, YouTube/Vimeo Video, and Drawing.
   - Cards have no banner. Click one and drag from anywhere that isn't a control

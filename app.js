@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203h';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203h';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203h';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203i';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203i';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203i';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -145,7 +145,7 @@ function renderSidebar() {
 
     const tile = document.createElement('div');
     tile.className = 'board-tile';
-    paintTile(tile, board, isSub ? 15 : 19);
+    paintTile(tile, board, 28);
     item.appendChild(tile);
 
     item.addEventListener('click', () => {
@@ -166,7 +166,7 @@ function renderSidebar() {
 
 function updateHeaderTile() {
   if (!currentBoard) return;
-  paintTile(els.boardTile, currentBoard, 18);
+  paintTile(els.boardTile, currentBoard, 24);
 }
 
 // Open the parents of a board so it's visible in the sidebar.
@@ -287,7 +287,7 @@ function openBoardMenu(board, anchorEl, { focusName = false } = {}) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'board-menu-icon' + ((board.icon || DEFAULT_BOARD_ICON) === name ? ' on' : '');
-    b.innerHTML = boardIconSvg(name, 18);
+    b.innerHTML = boardIconSvg(name, 24);
     b.setAttribute('aria-label', 'Icon ' + name.replace(/-/g, ' '));
     b.addEventListener('click', () => {
       board.icon = name;
