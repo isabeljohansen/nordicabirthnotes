@@ -451,8 +451,35 @@ export const CARD_TYPES = {
       const name = el('div', 'doc-name', { text: card.data.filename });
       const openBtn = el('button', 'doc-open', { text: 'Open' });
       openBtn.addEventListener('click', async () => {
-        const url = await getBlobUrl(card.data.blobId);
-        if (url) window.open(url, '_blank');
+        // Open the tab right away, while the click still counts as the user's own:
+        // browsers block a tab opened after waiting on the network.
+        const win = window.open('', '_blank');
+        openBtn.disabled = true;
+        openBtn.textContent = 'Opening…';
+        let url = null;
+        try {
+          url = (await db.getBlobLink(card.data.blobId)) || (await getBlobUrl(card.data.blobId));
+        } catch (e) {
+          url = null;
+        }
+        openBtn.disabled = false;
+        if (!url) {
+          if (win) win.close();
+          openBtn.textContent = 'Couldn’t open';
+          setTimeout(() => { openBtn.textContent = 'Open'; }, 4000);
+          return;
+        }
+        openBtn.textContent = 'Open';
+        if (win) {
+          win.opener = null;
+          win.location.href = url;
+        } else {
+          const a = document.createElement('a');
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.click();
+        }
       });
       wrap.append(icon, name, openBtn);
       body.appendChild(wrap);

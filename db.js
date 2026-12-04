@@ -182,6 +182,17 @@ export const db = {
     }
     return null;
   },
+  // A short-lived web link to a file, for opening it in its own tab. A real https
+  // link works in every browser; a blob: link from a download often doesn't
+  // (Safari, iPhone), and the download took long enough that the new tab was blocked.
+  async getBlobLink(id, seconds = 3600) {
+    const uidPrefix = await currentUserId();
+    for (const folder of [uidPrefix, ...LEGACY_BLOB_FOLDERS]) {
+      const { data, error } = await client.storage.from(BLOBS_BUCKET).createSignedUrl(`${folder}/${id}`, seconds);
+      if (!error && data && data.signedUrl) return data.signedUrl;
+    }
+    return null;
+  },
   async deleteBlob(id) {
     const uidPrefix = await currentUserId();
     const paths = [uidPrefix, ...LEGACY_BLOB_FOLDERS].map((folder) => `${folder}/${id}`);
