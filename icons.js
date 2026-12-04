@@ -1,9 +1,10 @@
-// Board icons. "pregnant" and "mother-baby" were drawn for this board; the rest are from Tabler Icons (https://tabler.io/icons), MIT License,
+// Board icons. "pregnant", "breastfeeding" and "mother-baby" were drawn for this board; the rest are from Tabler Icons (https://tabler.io/icons), MIT License,
 // Copyright (c) 2020-2024 Paweł Kuna. Outline style, drawn on a 24×24 grid.
 
 export const BOARD_ICONS = {
   // Drawn for this board in the same outline style (not from Tabler).
   pregnant: '<circle cx="10" cy="3.8" r="2"/><path d="M9 7.2c-1 1.3 -1.4 3.2 -1.2 5.3c.2 1.9 .4 3.6 .2 5.3l-.4 3.2"/><path d="M11.2 7.3c.9 .9 1.3 2 1.4 3c2.9 .5 4.9 2.4 4.9 4.6c0 2.3 -2.3 3.6 -5 3.6l-.3 2.3"/><path d="M10.4 10.5c.6 1.6 1.5 2.7 3.2 3.2"/>',
+  breastfeeding: '<circle cx="8" cy="4" r="2.2"/><path d="M6.5 7.5c-1.2 2 -1.5 4.5 -1 7l.4 6.5"/><path d="M9.6 7.4c.5 .9 .8 1.9 .9 2.9c1.1 .3 1.8 .9 1.8 1.7"/><circle cx="14.2" cy="12.2" r="1.7"/><path d="M15.6 13.4c1.6 .8 3 2.1 3.4 3.6c.2 .9 -.4 1.6 -1.3 1.5c-2.6 -.3 -5.2 -1.3 -6.9 -3"/><path d="M5.6 15.5c1.8 1.4 4 2 6.2 1.8"/>',
   'mother-baby': '<circle cx="9" cy="4.8" r="2.4"/><circle cx="15.6" cy="9.6" r="1.8"/><path d="M7 13.5c1 3 4 4.5 7.5 4c2.5 -.4 4 -2 4 -3.8c0 -1.2 -1 -2 -2.3 -1.7l-6 1.5"/><path d="M5.5 21v-5.5c0 -2.2 1 -3.8 2.6 -4.6"/><path d="M12.5 21v-3"/>',
   heartbeat: '<path d="M19.5 13.572l-7.5 7.428l-2.896 -2.868m-6.117 -8.104a5 5 0 0 1 9.013 -3.022a5 5 0 1 1 7.5 6.572"/><path d="M3 13h2l2 3l2 -6l1 3h3"/>',
   droplet: '<path d="M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 -1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546z"/>',
