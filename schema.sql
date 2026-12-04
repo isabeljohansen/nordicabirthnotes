@@ -108,3 +108,7 @@ create policy "board owner manages files" on storage.objects
   for all to authenticated
   using (bucket_id = 'blobs' and public.is_board_owner())
   with check (bucket_id = 'blobs' and public.is_board_owner());
+
+-- ---------- Board colors and icons (added Dec 2026; safe to re-run) ----------
+alter table boards add column if not exists color text;
+alter table boards add column if not exists icon text;

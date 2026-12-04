@@ -1,7 +1,7 @@
 // Supabase-backed storage: boards, cards, blobs (files/images/audio/documents).
 // Same `db` interface the app already used for IndexedDB, so app.js and
 // cardTypes.js didn't need to change — only this file talks to the network.
-import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203c';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203d';
 
 // The NARM quiz lives on the same web address (isabeljohansen.github.io) and uses
 // the same Supabase project. Supabase keeps its login in the browser under a key
@@ -35,14 +35,28 @@ const isOwner = (user) => !!user && (user.email || '').toLowerCase() === BOARD_O
 // The column is only written when it's known to exist, so an un-updated database keeps
 // working exactly as before instead of failing every board save.
 let hasParentColumn = false;
+// Same idea for each board's sidebar color and icon (two columns, see schema.sql).
+let hasStyleColumns = false;
 
 function boardToRow(board) {
   const row = { id: board.id, name: board.name, created_at: new Date(board.createdAt).toISOString(), view: board.view ?? null };
   if (hasParentColumn) row.parent_id = board.parentId ?? null;
+  if (hasStyleColumns) {
+    row.color = board.color ?? null;
+    row.icon = board.icon ?? null;
+  }
   return row;
 }
 function rowToBoard(row) {
-  return { id: row.id, name: row.name, createdAt: new Date(row.created_at).getTime(), view: row.view, parentId: row.parent_id ?? null };
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: new Date(row.created_at).getTime(),
+    view: row.view,
+    parentId: row.parent_id ?? null,
+    color: row.color ?? null,
+    icon: row.icon ?? null,
+  };
 }
 function cardToRow(card) {
   return {
@@ -131,6 +145,7 @@ export const db = {
     const { data, error } = await client.from('boards').select('*');
     check(error);
     hasParentColumn = data.some((row) => 'parent_id' in row);
+    hasStyleColumns = data.some((row) => 'color' in row && 'icon' in row);
     return data.map(rowToBoard);
   },
   supportsSubBoards() {

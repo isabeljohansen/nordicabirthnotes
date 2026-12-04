@@ -1,5 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203c';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203c';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203d';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203d';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203d';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -8,6 +9,7 @@ const els = {
   newBoardBtn: document.getElementById('new-board-btn'),
   logoutBtn: document.getElementById('logout-btn'),
   boardName: document.getElementById('board-name'),
+  boardTile: document.getElementById('board-tile'),
   toolbar: document.getElementById('toolbar'),
   viewport: document.getElementById('canvas-viewport'),
   world: document.getElementById('world'),
@@ -59,7 +61,7 @@ async function init() {
   initStarted = true;
   boards = await db.getAllBoards();
   if (boards.length === 0) {
-    const board = { id: uid(), name: 'My First Board', createdAt: Date.now(), view: null, parentId: null };
+    const board = { id: uid(), name: 'My First Board', createdAt: Date.now(), view: null, parentId: null, color: DEFAULT_BOARD_COLOR, icon: DEFAULT_BOARD_ICON };
     await db.putBoard(board);
     boards.push(board);
   }
@@ -108,12 +110,10 @@ function confirmClick(button, label, onConfirm) {
 // Boards form a two-level tree: top-level boards, and sub-boards inside them. `boards` is
 // kept in tree order (a board followed by its sub-boards) and that order is saved in the
 // createdAt timestamps, so there's no separate "order" column to maintain.
-const COLLAPSED_KEY = 'midwife-board:collapsedBoards';
-let collapsed = new Set();
-try { collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]')); } catch { /* ignore */ }
-function saveCollapsed() {
-  try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed])); } catch { /* ignore */ }
-}
+// The sidebar shows each board as a colored icon tile (name on hover); sub-boards are
+// smaller tiles under their parent and are always shown.
+const collapsed = new Set();
+function saveCollapsed() {}
 const subBoardsOn = () => db.supportsSubBoards();
 const kidsOf = (id) => boards.filter((b) => b.parentId === id);
 
@@ -125,103 +125,286 @@ function normalizeParents() {
   }
 }
 
+function paintTile(tile, board, size) {
+  const bg = board.color || DEFAULT_BOARD_COLOR;
+  tile.style.background = bg;
+  tile.style.color = inkFor(bg);
+  tile.innerHTML = boardIconSvg(board.icon, size);
+}
+
 function renderSidebar() {
   els.boardList.innerHTML = '';
   const drawRow = (board, isSub) => {
-    const kids = isSub ? [] : kidsOf(board.id);
     const item = document.createElement('div');
     item.className = 'board-item' + (isSub ? ' sub' : '') + (currentBoard && board.id === currentBoard.id ? ' active' : '');
     item.dataset.id = board.id;
-    item.title = 'Drag to reorder · double-click to rename';
+    item.setAttribute('role', 'button');
+    item.setAttribute('aria-label', board.name);
+    item.tabIndex = 0;
 
-    const toggle = document.createElement('button');
-    toggle.className = 'board-item-toggle' + (kids.length ? '' : ' empty') + (collapsed.has(board.id) ? ' closed' : '');
-    toggle.innerHTML = kids.length ? '<svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '';
-    toggle.tabIndex = kids.length ? 0 : -1;
-    toggle.setAttribute('aria-label', 'Show or hide sub-boards');
-    toggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!kids.length) return;
-      if (collapsed.has(board.id)) collapsed.delete(board.id); else collapsed.add(board.id);
-      saveCollapsed();
-      renderSidebar();
-    });
+    const tile = document.createElement('div');
+    tile.className = 'board-tile';
+    paintTile(tile, board, isSub ? 15 : 19);
+    item.appendChild(tile);
 
-    const name = document.createElement('div');
-    name.className = 'board-item-name';
-    name.textContent = board.name;
-    name.addEventListener('click', () => {
+    item.addEventListener('click', () => {
       if (!boardDragJustEnded) loadBoard(board.id);
     });
-
-    item.append(toggle, name);
-    if (!isSub && subBoardsOn()) {
-      const add = document.createElement('button');
-      add.className = 'board-item-add';
-      add.textContent = '+';
-      add.title = 'Add a sub-board inside this board';
-      add.addEventListener('click', (e) => { e.stopPropagation(); startAddSubBoard(board); });
-      item.appendChild(add);
-    }
-    const del = document.createElement('button');
-    del.className = 'board-item-del';
-    del.textContent = '×';
-    del.title = kids.length ? 'Delete board (its sub-boards are kept)' : 'Delete board';
-    confirmClick(del, 'Sure?', () => deleteBoard(board));
-    item.appendChild(del);
+    item.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loadBoard(board.id);
+    });
     item.addEventListener('pointerdown', (e) => startBoardDrag(e, item));
     els.boardList.appendChild(item);
   };
   for (const board of boards.filter((b) => !b.parentId)) {
     drawRow(board, false);
-    if (!collapsed.has(board.id)) kidsOf(board.id).forEach((kid) => drawRow(kid, true));
+    kidsOf(board.id).forEach((kid) => drawRow(kid, true));
   }
+  updateHeaderTile();
+}
+
+function updateHeaderTile() {
+  if (!currentBoard) return;
+  paintTile(els.boardTile, currentBoard, 18);
 }
 
 // Open the parents of a board so it's visible in the sidebar.
-function revealBoard(board) {
-  if (board.parentId && collapsed.delete(board.parentId)) saveCollapsed();
+function revealBoard() {}
+
+// ---------- Board name tooltip ----------
+
+const boardTip = document.createElement('div');
+boardTip.id = 'board-tip';
+document.body.appendChild(boardTip);
+function showBoardTip(item) {
+  const board = boards.find((b) => b.id === item.dataset.id);
+  if (!board || els.boardList.classList.contains('reordering') || boardMenu.isConnected) return;
+  const rc = item.querySelector('.board-tile').getBoundingClientRect();
+  boardTip.textContent = board.name;
+  boardTip.style.top = rc.top + rc.height / 2 + 'px';
+  boardTip.style.left = rc.right + 10 + 'px';
+  boardTip.classList.add('show');
+}
+function hideBoardTip() {
+  boardTip.classList.remove('show');
+}
+els.boardList.addEventListener('pointerover', (e) => {
+  const item = e.target.closest('.board-item');
+  if (item && e.pointerType === 'mouse') showBoardTip(item);
+});
+els.boardList.addEventListener('pointerout', (e) => {
+  const item = e.target.closest('.board-item');
+  if (item && !item.contains(e.relatedTarget)) hideBoardTip();
+});
+els.boardList.addEventListener('scroll', hideBoardTip);
+for (const btn of [els.newBoardBtn, els.logoutBtn]) {
+  btn.addEventListener('pointerover', () => {
+    const rc = btn.getBoundingClientRect();
+    boardTip.textContent = btn.getAttribute('aria-label');
+    boardTip.style.top = rc.top + rc.height / 2 + 'px';
+    boardTip.style.left = rc.right + 10 + 'px';
+    boardTip.classList.add('show');
+  });
+  btn.addEventListener('pointerout', hideBoardTip);
 }
 
-function startAddSubBoard(parent) {
-  if (collapsed.delete(parent.id)) saveCollapsed();
-  renderSidebar();
-  const rows = [...els.boardList.querySelectorAll('.board-item')];
-  const last = rows.filter((r) => r.dataset.id === parent.id || boards.find((b) => b.id === r.dataset.id)?.parentId === parent.id).pop();
-  const form = document.createElement('div');
-  form.className = 'new-board-form sub';
-  const input = document.createElement('input');
-  input.className = 'new-board-input';
-  input.placeholder = 'Sub-board name…';
-  form.appendChild(input);
-  last.after(form);
-  input.focus();
+// ---------- Board settings (name, color, icon, sub-board, delete) ----------
 
-  let done = false;
-  async function commit() {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
-    form.remove();
-    if (!name) return;
-    const board = { id: uid(), name, createdAt: Date.now(), view: null, parentId: parent.id };
-    boards.push(board);
-    renderSidebar();
-    try {
-      await db.putBoard(board);
-    } catch (err) {
-      boards = boards.filter((b) => b !== board);
-      renderSidebar();
-      showToast("Couldn't create that sub-board: " + (err.message || err));
-      return;
-    }
-    await loadBoard(board.id);
-  }
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') { done = true; form.remove(); }
+const boardMenu = document.createElement('div');
+boardMenu.id = 'board-menu';
+let boardMenuFor = null;
+let styleSaveTimer = null;
+
+function saveBoardStyle(board) {
+  clearTimeout(styleSaveTimer);
+  styleSaveTimer = setTimeout(() => {
+    db.putBoard(board).catch((err) => showToast("Couldn't save that change: " + (err.message || err)));
+  }, 250);
+}
+
+function closeBoardMenu() {
+  if (!boardMenu.isConnected) return;
+  const nameInput = boardMenu.querySelector('.board-menu-name');
+  if (nameInput) commitBoardName(boardMenuFor, nameInput.value);
+  boardMenu.remove();
+  boardMenuFor = null;
+}
+
+function commitBoardName(board, value) {
+  const name = (value || '').trim();
+  if (!board || !name || name === board.name) return;
+  board.name = name;
+  if (currentBoard && currentBoard.id === board.id) els.boardName.textContent = name;
+  renderSidebar();
+  db.putBoard(board).catch((err) => showToast("Couldn't rename that board: " + (err.message || err)));
+}
+
+function openBoardMenu(board, anchorEl, { focusName = false } = {}) {
+  closeBoardMenu();
+  hideBoardTip();
+  boardMenuFor = board;
+  boardMenu.innerHTML = '';
+
+  const label = (text) => {
+    const l = document.createElement('div');
+    l.className = 'board-menu-label';
+    l.textContent = text;
+    return l;
+  };
+
+  const nameInput = document.createElement('input');
+  nameInput.className = 'board-menu-name';
+  nameInput.value = board.name;
+  nameInput.maxLength = 80;
+  nameInput.setAttribute('aria-label', 'Board name');
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commitBoardName(board, nameInput.value); nameInput.blur(); }
   });
-  input.addEventListener('blur', commit);
+  nameInput.addEventListener('blur', () => commitBoardName(board, nameInput.value));
+
+  const swatches = document.createElement('div');
+  swatches.className = 'board-menu-swatches';
+  for (const c of BOARD_COLORS) {
+    const s = document.createElement('button');
+    s.type = 'button';
+    s.className = 'board-menu-swatch' + ((board.color || DEFAULT_BOARD_COLOR) === c.bg ? ' on' : '');
+    s.style.background = c.bg;
+    s.setAttribute('aria-label', 'Color ' + c.bg);
+    s.addEventListener('click', () => {
+      board.color = c.bg;
+      swatches.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
+      s.classList.add('on');
+      renderSidebar();
+      saveBoardStyle(board);
+    });
+    swatches.appendChild(s);
+  }
+
+  const iconGrid = document.createElement('div');
+  iconGrid.className = 'board-menu-icons';
+  for (const name of Object.keys(BOARD_ICONS)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'board-menu-icon' + ((board.icon || DEFAULT_BOARD_ICON) === name ? ' on' : '');
+    b.innerHTML = boardIconSvg(name, 18);
+    b.setAttribute('aria-label', 'Icon ' + name.replace(/-/g, ' '));
+    b.addEventListener('click', () => {
+      board.icon = name;
+      iconGrid.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+      renderSidebar();
+      saveBoardStyle(board);
+    });
+    iconGrid.appendChild(b);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'board-menu-actions';
+  if (!board.parentId && subBoardsOn()) {
+    const addSub = document.createElement('button');
+    addSub.type = 'button';
+    addSub.className = 'board-menu-btn';
+    addSub.textContent = 'Add sub-board';
+    addSub.addEventListener('click', () => {
+      commitBoardName(board, nameInput.value);
+      closeBoardMenu();
+      addBoard(board);
+    });
+    actions.appendChild(addSub);
+  }
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'board-menu-btn danger';
+  del.textContent = 'Delete board';
+  del.title = kidsOf(board.id).length ? 'Its sub-boards are kept' : '';
+  confirmClick(del, 'Click again to delete', () => {
+    boardMenu.remove();
+    boardMenuFor = null;
+    deleteBoard(board);
+  });
+  actions.appendChild(del);
+
+  boardMenu.append(label('Name'), nameInput, label('Color'), swatches, label('Icon'), iconGrid, actions);
+  document.body.appendChild(boardMenu);
+
+  // Place it beside the tile, kept on screen.
+  const rc = anchorEl.getBoundingClientRect();
+  const mh = boardMenu.offsetHeight;
+  const mw = boardMenu.offsetWidth;
+  const top = Math.max(8, Math.min(rc.top - 8, window.innerHeight - mh - 8));
+  const sidebarRight = document.getElementById('sidebar').getBoundingClientRect().right;
+  const left = Math.min(Math.max(rc.right + 12, sidebarRight + 10), window.innerWidth - mw - 8);
+  boardMenu.style.top = top + 'px';
+  boardMenu.style.left = left + 'px';
+  if (focusName) {
+    nameInput.focus();
+    nameInput.select();
+  }
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!boardMenu.isConnected) return;
+  if (boardMenu.contains(e.target) || e.target.closest('#board-tile')) return;
+  closeBoardMenu();
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && boardMenu.isConnected) closeBoardMenu();
+});
+
+// Double-click (or right-click) a tile to change its name, color or icon. Delegated,
+// because clicking a board re-draws the list between the two clicks of a double-click.
+function boardMenuFromEvent(e) {
+  const item = e.target.closest('.board-item');
+  if (!item) return;
+  const board = boards.find((b) => b.id === item.dataset.id);
+  if (!board) return;
+  e.preventDefault();
+  const fresh = els.boardList.querySelector(`.board-item[data-id="${board.id}"] .board-tile`);
+  openBoardMenu(board, fresh || item);
+}
+els.boardList.addEventListener('dblclick', boardMenuFromEvent);
+els.boardList.addEventListener('contextmenu', boardMenuFromEvent);
+// The tile next to the board's title opens the same settings (handy on a phone).
+els.boardTile.addEventListener('click', () => {
+  if (!currentBoard) return;
+  if (boardMenu.isConnected && boardMenuFor === currentBoard) { closeBoardMenu(); return; }
+  openBoardMenu(currentBoard, els.boardTile);
+});
+
+// New boards (or sub-boards) start as "New board" and open their settings with the
+// name selected, ready to type over.
+async function addBoard(parent = null) {
+  const board = {
+    id: uid(),
+    name: parent ? 'New sub-board' : 'New board',
+    createdAt: Date.now(),
+    view: null,
+    parentId: parent ? parent.id : null,
+    color: parent ? parent.color : DEFAULT_BOARD_COLOR,
+    icon: DEFAULT_BOARD_ICON,
+  };
+  if (parent) {
+    // Keep tree order: put it after the parent's last sub-board.
+    const group = [parent, ...kidsOf(parent.id)];
+    boards.splice(boards.indexOf(group[group.length - 1]) + 1, 0, board);
+  } else {
+    boards.push(board);
+  }
+  try {
+    await db.putBoard(board);
+    if (parent) await saveBoardOrder();
+  } catch (err) {
+    boards = boards.filter((b) => b !== board);
+    renderSidebar();
+    showToast("Couldn't create that board: " + (err.message || err));
+    return;
+  }
+  await loadBoard(board.id);
+  const tile = els.boardList.querySelector(`.board-item[data-id="${board.id}"] .board-tile`);
+  if (tile) {
+    tile.scrollIntoView({ block: 'nearest' });
+    openBoardMenu(board, tile, { focusName: true });
+  }
 }
 
 // ---------- Reorder & rename boards ----------
@@ -324,11 +507,11 @@ function startBoardDrag(e, item) {
     const rows = [...els.boardList.querySelectorAll('.board-item')].filter((r) => !groupRows.includes(r));
     let refRow = drop.row;
     let atTop = drop.type === 'before';
-    let indent = drop.ref.parentId ? 26 : 8;
+    let indent = drop.ref.parentId ? 20 : 6;
     if (drop.type === 'afterGroup') {
       const ids = new Set([drop.ref.id, ...kidsOf(drop.ref.id).map((k) => k.id)]);
       refRow = rows.filter((r) => ids.has(r.dataset.id)).pop() || drop.row;
-      indent = 8;
+      indent = 6;
     }
     const rc = refRow.getBoundingClientRect();
     line = document.createElement('div');
@@ -345,6 +528,8 @@ function startBoardDrag(e, item) {
       if (!dragging) {
         if (Math.abs(dy) < DRAG_THRESHOLD) return;
         dragging = true;
+        hideBoardTip();
+        closeBoardMenu();
         // A board being moved takes its sub-boards with it; tuck them away while dragging.
         const ownIds = new Set(kidsOf(dragged.id).map((k) => k.id));
         els.boardList.querySelectorAll('.board-item').forEach((r) => {
@@ -377,84 +562,7 @@ function startBoardDrag(e, item) {
   });
 }
 
-function startRename(board, nameEl) {
-  const input = document.createElement('input');
-  input.className = 'board-rename-input';
-  input.value = board.name;
-  input.maxLength = 80;
-  input.setAttribute('aria-label', 'Board name');
-  nameEl.replaceWith(input);
-  input.focus();
-  input.select();
-
-  let finished = false;
-  async function finish(save) {
-    if (finished) return;
-    finished = true;
-    const name = input.value.trim();
-    if (save && name && name !== board.name) {
-      board.name = name;
-      if (currentBoard && currentBoard.id === board.id) els.boardName.textContent = name;
-      renderSidebar();
-      try {
-        await db.putBoard(board);
-      } catch (err) {
-        showToast("Couldn't rename that board: " + (err.message || err));
-      }
-    } else {
-      renderSidebar();
-    }
-  }
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-  });
-  input.addEventListener('blur', () => finish(true));
-}
-
-// Delegated, because clicking a board re-draws the list between the two clicks of a double-click.
-els.boardList.addEventListener('dblclick', (e) => {
-  const item = e.target.closest('.board-item');
-  if (!item || e.target.closest('.board-item-del, .board-rename-input')) return;
-  const nameEl = item.querySelector('.board-item-name');
-  const board = boards.find((b) => b.id === item.dataset.id);
-  if (nameEl && board) startRename(board, nameEl);
-});
-
-els.newBoardBtn.addEventListener('click', () => {
-  const form = document.createElement('div');
-  form.className = 'new-board-form';
-  const input = document.createElement('input');
-  input.className = 'new-board-input';
-  input.placeholder = 'Board name…';
-  form.appendChild(input);
-  els.newBoardBtn.replaceWith(form);
-  input.focus();
-
-  let done = false;
-  async function commit() {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
-    form.replaceWith(els.newBoardBtn);
-    if (!name) return;
-    const board = { id: uid(), name, createdAt: Date.now(), view: null, parentId: null };
-    await db.putBoard(board);
-    boards.push(board);
-    renderSidebar();
-    await loadBoard(board.id);
-  }
-  function cancel() {
-    if (done) return;
-    done = true;
-    form.replaceWith(els.newBoardBtn);
-  }
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') cancel();
-  });
-  input.addEventListener('blur', commit);
-});
+els.newBoardBtn.addEventListener('click', () => addBoard());
 
 async function deleteBoard(board) {
   const boardCards = await db.getCardsByBoard(board.id);
@@ -473,7 +581,7 @@ async function deleteBoard(board) {
     if (boards.length > 0) {
       await loadBoard(boards.find((b) => !b.parentId).id);
     } else {
-      const fresh = { id: uid(), name: 'My First Board', createdAt: Date.now(), view: null, parentId: null };
+      const fresh = { id: uid(), name: 'My First Board', createdAt: Date.now(), view: null, parentId: null, color: DEFAULT_BOARD_COLOR, icon: DEFAULT_BOARD_ICON };
       await db.putBoard(fresh);
       boards.push(fresh);
       await loadBoard(fresh.id);

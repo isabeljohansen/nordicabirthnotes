@@ -42,18 +42,18 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
 
 ## What's in it
 
-- **Boards** — create as many as you like from the sidebar (e.g. "Prenatal Education,"
-  "Client Handouts"). Each one remembers its own pan/zoom position.
-  Drag a board up or down the list to rearrange them, and double-click a board's name
-  to rename it. (The big title at the top of a board can be edited too.) The order is
-  saved with your boards, so it's the same on every device.
-  - **Sub-boards** — hover a board and click **+** to add a sub-board inside it (e.g.
-    "Information" → "Breastfeeding"). Or drag any board onto the middle of another board
-    to nest it; drag a sub-board out to the left (below the last sub-board) to make it
-    top-level again. Click the small arrow to fold a group up. Sub-boards go one level
+- **Boards** — each board is a colored icon tile in the sidebar; hover a tile to see
+  its name. Double-click (or right-click) a tile, or click the tile next to the board's
+  title, to change its name, color or icon, add a sub-board, or delete it. The + tile
+  at the bottom makes a new board. Each board remembers its own pan/zoom position.
+  Drag a tile up or down to rearrange the boards; the order, colors and icons are saved
+  with your boards, so they're the same on every device.
+  - **Sub-boards** — smaller tiles under their parent. Add one from a board's settings,
+    or drag a tile onto the middle of another to nest it; drag a sub-board out to the
+    left (below the last sub-board) to make it top-level again. Sub-boards go one level
     deep. Deleting a parent board keeps its sub-boards and makes them top-level.
-    This needs a one-time database update: run the last block of `schema.sql`
-    (the `parent_id` lines) in Supabase's SQL Editor.
+  - Colors and icons need two columns on the boards table (the `color` and `icon` lines
+    in `schema.sql`). Icons are from Tabler Icons (MIT License), in `icons.js`.
 - **Cards** — add from the toolbar: Notepad, Comment, Checklist, Link, Table, Color
   swatch, Image, Document, Audio, YouTube/Vimeo Video, and Drawing.
   - Cards have no banner. Click one and drag from anywhere that isn't a control

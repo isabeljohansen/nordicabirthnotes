@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="style.css?v=20261203c" />
+<link rel="stylesheet" href="style.css?v=20261203d" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 </head>
 <body>
@@ -24,16 +24,19 @@
   <div id="app" class="hidden">
     <aside id="sidebar">
       <div id="sidebar-header">
-        <div id="app-title">Nordica Birth</div>
+        <div id="app-title" title="Nordica Birth">N</div>
       </div>
       <div id="board-list"></div>
-      <button id="new-board-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New board</span></button>
-      <button id="logout-btn">Log out</button>
+      <button id="new-board-btn" aria-label="New board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="logout-btn" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></svg></button>
     </aside>
 
     <main id="main">
       <header id="board-header">
-        <div id="board-name" contenteditable="true" spellcheck="false" title="Click to rename"></div>
+        <div id="board-title">
+          <button id="board-tile" type="button" title="Change color, icon or name" aria-label="Board settings"></button>
+          <div id="board-name" contenteditable="true" spellcheck="false" title="Click to rename"></div>
+        </div>
         <div id="zoom-controls">
           <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
           <button id="zoom-reset" title="Reset view" aria-label="Reset view"><span id="zoom-level">100%</span></button>
@@ -49,6 +52,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=20261203c"></script>
+  <script type="module" src="app.js?v=20261203d"></script>
 </body>
 </html>
