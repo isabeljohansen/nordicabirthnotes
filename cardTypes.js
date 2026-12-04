@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261203j';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203j';
+import { db, uid } from './db.js?v=20261203k';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203k';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -140,6 +140,37 @@ async function countPdfPages(blobId) {
   } catch (e) {
     return null;
   }
+}
+
+// ---------- Link cards ----------
+
+function siteName(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch (e) {
+    return url;
+  }
+}
+
+// The address without the https:// and www., for the line under a link's title.
+function shortUrl(url) {
+  try {
+    const u = new URL(url);
+    const path = (u.pathname + u.search).replace(/\/$/, '');
+    return u.hostname.replace(/^www\./, '') + path;
+  } catch (e) {
+    return url;
+  }
+}
+
+function linkBadge(bg, ink) {
+  return `<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true">
+    <rect x="0" y="0" width="46" height="46" rx="11" fill="${bg}"/>
+    <g fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(11 11)">
+      <path d="M10 13a5 5 0 0 0 7.5 .5l3 -3a5 5 0 0 0 -7 -7l-1.7 1.7"/>
+      <path d="M14 11a5 5 0 0 0 -7.5 -.5l-3 3a5 5 0 0 0 7 7l1.7 -1.7"/>
+    </g>
+  </svg>`;
 }
 
 export const CARD_TYPES = {
@@ -340,36 +371,73 @@ export const CARD_TYPES = {
 
   link: {
     label: 'Link', icon: ICONS.link,
-    defaultSize: { w: 240, h: 120 },
+    defaultSize: { w: 300, h: 140 },
     createData: () => ({ url: '', title: '' }),
     render(card, body, ctx) {
       body.innerHTML = '';
       if (card.data.url && !card.data._editing) {
-        const wrap = el('div', 'link-view');
-        const a = el('a', 'link-title', { href: card.data.url, target: '_blank', rel: 'noopener noreferrer' });
-        a.textContent = card.data.title || card.data.url;
-        const urlLine = el('div', 'link-url', { text: card.data.url });
-        const editBtn = el('button', 'link-edit', { text: 'Edit' });
+        if (card.w < 280 || card.h < 130) ctx.setCardSize(card, Math.max(card.w, 300), Math.max(card.h, 140));
+        const site = siteName(card.data.url);
+        const bg = (ctx.boardColor && ctx.boardColor()) || DEFAULT_BOARD_COLOR;
+        const wrap = el('div', 'doc-card link-card');
+        const badge = el('div', 'doc-badge');
+        badge.innerHTML = linkBadge(bg, inkFor(bg));
+
+        const info = el('div', 'doc-info');
+        const title = el('div', 'doc-title', { contenteditable: 'true', spellcheck: 'false' });
+        title.textContent = card.data.title || site;
+        title.setAttribute('data-placeholder', 'Title');
+        const meta = el('div', 'doc-meta', { text: shortUrl(card.data.url), title: card.data.url });
+        const desc = el('div', 'doc-desc', { contenteditable: 'true' });
+        desc.textContent = card.data.description || '';
+        desc.setAttribute('data-placeholder', 'Add a description\u2026');
+        for (const [field, key] of [[title, 'title'], [desc, 'description']]) {
+          field.addEventListener('input', () => ctx.saveData(card, { [key]: field.textContent.trim() }));
+          field.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); field.blur(); }
+          });
+          field.addEventListener('paste', (e) => {
+            e.preventDefault();
+            const text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\s+/g, ' ');
+            document.execCommand('insertText', false, text);
+          });
+        }
+        title.addEventListener('blur', () => {
+          if (!title.textContent.trim()) {
+            title.textContent = site;
+            ctx.saveData(card, { title: '' });
+          }
+        });
+
+        const actions = el('div', 'doc-actions');
+        const editBtn = el('button', 'link-edit', { text: 'Change link' });
         editBtn.addEventListener('click', () => {
           card.data._editing = true;
           ctx.rerender(card);
         });
-        wrap.append(a, urlLine, editBtn);
+        const visit = el('a', 'doc-open', { href: card.data.url, target: '_blank', rel: 'noopener noreferrer', text: 'Visit' });
+        actions.append(editBtn, visit);
+        info.append(title, meta, desc, actions);
+        wrap.append(badge, info);
         body.appendChild(wrap);
       } else {
         const form = el('div', 'link-form');
-        const urlInput = el('input', 'link-input', { placeholder: 'Paste URL…', type: 'url' });
-        const titleInput = el('input', 'link-input', { placeholder: 'Label (optional)' });
+        const urlInput = el('input', 'link-input', { placeholder: 'Paste URL\u2026', type: 'url' });
+        const titleInput = el('input', 'link-input', { placeholder: 'Title (optional)' });
         urlInput.value = card.data.url || '';
         titleInput.value = card.data.title || '';
         const saveBtn = el('button', 'link-save', { text: 'Save' });
-        saveBtn.addEventListener('click', () => {
+        const save = () => {
           let url = urlInput.value.trim();
           if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
           card.data._editing = false;
           ctx.saveData(card, { url, title: titleInput.value.trim() });
           ctx.rerender(card);
-        });
+        };
+        saveBtn.addEventListener('click', save);
+        for (const input of [urlInput, titleInput]) {
+          input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+        }
         form.append(urlInput, titleInput, saveBtn);
         body.appendChild(form);
       }

@@ -708,7 +708,13 @@ svg { display: block; }
 .card.selected .doc-desc:empty::before { content: attr(data-placeholder); color: var(--line-strong); }
 .doc-title:focus, .doc-desc:focus { background: var(--card-head); box-shadow: 0 0 0 3px var(--card-head); }
 .doc-actions { margin-top: auto; padding-top: 8px; display: flex; justify-content: flex-end; }
-.card-document .doc-open { font-size: 12px; padding: 4px 12px; border-color: var(--line); border-radius: 4px; }
+.card-document .doc-open,
+.card-link .doc-open { font-size: 12px; padding: 4px 12px; border-color: var(--line); border-radius: 4px; }
+a.doc-open { color: var(--ink); text-decoration: none; display: inline-block; }
+.link-card .doc-actions { justify-content: space-between; align-items: center; }
+.link-card .doc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-card .link-edit { visibility: hidden; }
+.card.selected .link-card .link-edit { visibility: visible; }
 .audio-wrap { display: flex; flex-direction: column; gap: 7px; justify-content: center; height: 100%; }
 .audio-name { font-size: 11.5px; color: var(--ink-soft); }
 .audio-player { width: 100%; }
