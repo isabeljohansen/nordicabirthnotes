@@ -1,7 +1,7 @@
 // Supabase-backed storage: boards, cards, blobs (files/images/audio/documents).
 // Same `db` interface the app already used for IndexedDB, so app.js and
 // cardTypes.js didn't need to change — only this file talks to the network.
-import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203n';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203o';
 
 // The NARM quiz lives on the same web address (isabeljohansen.github.io) and uses
 // the same Supabase project. Supabase keeps its login in the browser under a key
@@ -207,6 +207,15 @@ export const db = {
       if (!error && data && data.signedUrl) return data.signedUrl;
     }
     return null;
+  },
+  // Copies a file to a new id (for a pasted or duplicated card), from wherever it's kept.
+  async copyBlob(fromId, toId) {
+    const uidPrefix = await currentUserId();
+    for (const folder of [uidPrefix, ...LEGACY_BLOB_FOLDERS]) {
+      const { error } = await client.storage.from(BLOBS_BUCKET).copy(`${folder}/${fromId}`, `${uidPrefix}/${toId}`);
+      if (!error) return true;
+    }
+    return false;
   },
   async deleteBlob(id) {
     const uidPrefix = await currentUserId();

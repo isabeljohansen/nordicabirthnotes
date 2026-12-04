@@ -71,6 +71,10 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
     Delete edits the text instead: press Escape first to stop editing, then Delete.
     There's also a small trash button on the corner of the selected card for when
     there's no keyboard (e.g. a phone).
+  - **Copy, paste and duplicate cards** — click a card and press Cmd+C (Ctrl+C), then
+    open any board and press Cmd+V to paste it where your cursor is. Cmd+D duplicates
+    the selected card right next to it. Photos and documents get their own copy of the
+    file. Copying text inside a note still copies just the text.
   - **Undo and redo** — adding, deleting, moving and resizing cards can be undone with
     Cmd+Z (Ctrl+Z on Windows) or the curved-arrow button in the top bar, and redone with
     Shift+Cmd+Z (Ctrl+Y) or the other arrow. Each board keeps its own history while the

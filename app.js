@@ -1,8 +1,9 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203n';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203n';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203n';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203o';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203o';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203o';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const els = {
   boardList: document.getElementById('board-list'),
@@ -897,6 +898,87 @@ async function addFromClipboard(files, text) {
   await addCard(type, { center: point, data, size });
 }
 
+// ---------- Copy, paste and duplicate cards ----------
+// Select a card and press Cmd+C (Ctrl+C), then Cmd+V on any board, or Cmd+D to duplicate
+// it in place. The copied card is remembered in this browser, so it survives switching
+// boards or reloading. Its plain text goes on the system clipboard too, for other apps.
+const CARD_CLIP_KEY = 'midwife-board:copiedCard';
+const CARD_MIME = 'application/x-nordica-card';
+let copiedCard = null;
+try { copiedCard = JSON.parse(localStorage.getItem(CARD_CLIP_KEY) || 'null'); } catch { /* ignore */ }
+let copyEventFired = false;
+
+function htmlToText(html) {
+  const div = document.createElement('div');
+  div.innerHTML = (html || '').replace(/<(br|\/div|\/p|\/h[1-6]|\/li)>/gi, '\n$&');
+  return div.textContent.replace(/\n{3,}/g, '\n\n').trim();
+}
+function cardAsText(card) {
+  const d = card.data || {};
+  switch (card.type) {
+    case 'notepad': return htmlToText(d.html);
+    case 'comment': return d.text || '';
+    case 'checklist': return (d.items || []).map((i) => (i.done ? '[x] ' : '[ ] ') + i.text).join('\n');
+    case 'link': return [d.title, d.url].filter(Boolean).join('\n');
+    case 'table': return (d.rows || []).map((r) => r.join('\t')).join('\n');
+    case 'video': return d.url || '';
+    case 'color': return [d.label, d.color].filter(Boolean).join(' ');
+    default: return d.title || d.filename || CARD_TYPES[card.type].label;
+  }
+}
+function copyCard(card) {
+  const { _editing, ...data } = card.data || {};
+  const snap = {
+    type: card.type,
+    w: card.w,
+    h: card.h,
+    data: JSON.parse(JSON.stringify(data)),
+    // Never empty, so a paste can recognise it.
+    text: cardAsText(card) || CARD_TYPES[card.type].label,
+  };
+  copiedCard = snap;
+  try { localStorage.setItem(CARD_CLIP_KEY, JSON.stringify(snap)); } catch { /* ignore */ }
+  return snap;
+}
+
+async function pasteCard(snap, center) {
+  const data = JSON.parse(JSON.stringify(snap.data || {}));
+  if (data.blobId) {
+    // Each card gets its own copy of the file, so deleting one never affects the other.
+    const newId = uid();
+    const ok = await db.copyBlob(data.blobId, newId);
+    if (!ok) throw new Error('the file could not be copied');
+    data.blobId = newId;
+  }
+  const card = await addCard(snap.type, { center: center || pastePoint(), data, size: { w: snap.w, h: snap.h } });
+  if (card) showToast('Pasted');
+}
+
+function duplicateCard(card) {
+  const snap = copyCard(card);
+  const center = { x: card.x + card.w / 2 + 30, y: card.y + card.h / 2 + 30 };
+  pasteCard(snap, center).catch((err) => showToast("Couldn't duplicate that: " + (err.message || err)));
+}
+
+const selectedCardForCopy = (target) => {
+  if (els.appRoot.classList.contains('hidden') || !currentBoard || !selectedCardId) return null;
+  if (target instanceof Element && target.closest('[contenteditable], input, textarea')) return null;
+  const sel = window.getSelection();
+  if (sel && sel.toString()) return null; // copying selected text, as usual
+  return cards.get(selectedCardId) || null;
+};
+
+document.addEventListener('copy', (e) => {
+  const card = selectedCardForCopy(e.target);
+  if (!card || !e.clipboardData) return;
+  const snap = copyCard(card);
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', snap.text);
+  try { e.clipboardData.setData(CARD_MIME, JSON.stringify(snap)); } catch { /* some browsers allow plain text only */ }
+  copyEventFired = true;
+  showToast('Copied. Open any board and press ' + (isMac ? 'Cmd' : 'Ctrl') + '+V to paste.');
+});
+
 document.addEventListener('paste', (e) => {
   if (els.appRoot.classList.contains('hidden') || !currentBoard) return;
   // Pasting into a note, comment, checklist item, table cell or text field
@@ -908,6 +990,15 @@ document.addEventListener('paste', (e) => {
   // Read everything now: the clipboard is only readable during this event.
   const files = Array.from(cd.files || []);
   const text = cd.getData('text/plain') || '';
+  // A card copied from the board?
+  let snap = null;
+  try { snap = JSON.parse(cd.getData(CARD_MIME) || 'null'); } catch { snap = null; }
+  if (!snap && copiedCard && !files.length && text === copiedCard.text) snap = copiedCard;
+  if (snap && CARD_TYPES[snap.type]) {
+    e.preventDefault();
+    pasteCard(snap).catch((err) => showToast("Couldn't paste that: " + (err.message || err)));
+    return;
+  }
   if (!files.length && !text.trim()) return;
   e.preventDefault();
   addFromClipboard(files, text).catch((err) => showToast("Couldn't paste that: " + (err.message || err)));
@@ -1389,6 +1480,25 @@ document.addEventListener('keydown', (e) => {
   }
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
+  if (mod && !e.shiftKey && key === 'c' && selectedCardId) {
+    // The copy event normally does the work; if a browser skips it (nothing selected
+    // on the page), copy the card here instead.
+    copyEventFired = false;
+    const card = cards.get(selectedCardId);
+    setTimeout(() => {
+      if (copyEventFired || !card) return;
+      const snap = copyCard(card);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(snap.text).catch(() => {});
+      showToast('Copied. Open any board and press ' + (isMac ? 'Cmd' : 'Ctrl') + '+V to paste.');
+    }, 0);
+    return;
+  }
+  if (mod && !e.shiftKey && key === 'd' && selectedCardId) {
+    e.preventDefault();
+    const card = cards.get(selectedCardId);
+    if (card) duplicateCard(card);
+    return;
+  }
   if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.metaKey))) { e.preventDefault(); redo(); }
 });
