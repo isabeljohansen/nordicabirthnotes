@@ -66,11 +66,15 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
     click plays the video or draws.
   - Text works in two steps: the first click selects the card, and clicking its text
     again starts editing. A card you just added from the toolbar is ready to type in.
-  - **Delete a selected card with the Delete (or Backspace) key.** A "Deleted - Undo" bar
-    appears for a few seconds; press Cmd+Z (Ctrl+Z on Windows) or click Undo to get it
-    back. If you're in the middle of typing in a card, Delete edits the text instead:
-    press Escape first to stop editing, then Delete. There's also a small trash button
-    on the corner of the selected card for when there's no keyboard (e.g. a phone).
+  - **Delete a selected card with the Delete (or Backspace) key.** A "Deleted - Undo"
+    bar appears; click Undo to get it back. If you're in the middle of typing in a card,
+    Delete edits the text instead: press Escape first to stop editing, then Delete.
+    There's also a small trash button on the corner of the selected card for when
+    there's no keyboard (e.g. a phone).
+  - **Undo and redo** — adding, deleting, moving and resizing cards can be undone with
+    Cmd+Z (Ctrl+Z on Windows) or the curved-arrow button in the top bar, and redone with
+    Shift+Cmd+Z (Ctrl+Y) or the other arrow. Each board keeps its own history while the
+    page is open. While you're typing in a card, Cmd+Z undoes the typing instead.
   - Resize from the bottom-right corner where available.
   - Delete a board with the × next to its name in the sidebar (click once to arm it,
     again to confirm).

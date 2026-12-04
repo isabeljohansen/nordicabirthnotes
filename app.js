@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203m';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203m';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203m';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203n';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203n';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203n';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -17,6 +17,8 @@ const els = {
   zoomIn: document.getElementById('zoom-in'),
   zoomOut: document.getElementById('zoom-out'),
   zoomReset: document.getElementById('zoom-reset'),
+  undoBtn: document.getElementById('undo-btn'),
+  redoBtn: document.getElementById('redo-btn'),
   loginScreen: document.getElementById('login-screen'),
   loginForm: document.getElementById('login-form'),
   loginEmail: document.getElementById('login-email'),
@@ -98,6 +100,11 @@ function centeredView() {
 
 function applyView({ clamp = true } = {}) {
   if (clamp) clampView();
+  // The dot grid is drawn on the viewport (so it covers cards placed anywhere, even at
+  // negative positions) and moves with the board.
+  const grid = 28 * view.scale;
+  els.viewport.style.backgroundSize = `${grid}px ${grid}px`;
+  els.viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
   els.world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   els.zoomLevel.textContent = Math.round(view.scale * 100) + '%';
 }
@@ -713,6 +720,7 @@ async function loadBoard(boardId) {
   }
   view = target.view ? { ...target.view } : centeredView();
   applyView();
+  updateUndoButtons();
 }
 
 // ---------- Toolbar ----------
@@ -794,6 +802,7 @@ async function addCard(type, opts = {}) {
     showToast("Couldn't add that: " + (err.message || err));
     return null;
   }
+  record({ type: 'add', card });
   return card;
 }
 
@@ -1106,8 +1115,8 @@ function wireBodyDrag(card, el, body) {
     const place = () => {
       const dx = lastEv.clientX - startX - (view.x - viewX0);
       const dy = lastEv.clientY - startY - (view.y - viewY0);
-      card.x = Math.min(WORLD_SIZE - card.w, Math.max(0, originX + dx / view.scale));
-      card.y = Math.min(WORLD_SIZE - card.h, Math.max(0, originY + dy / view.scale));
+      card.x = originX + dx / view.scale;
+      card.y = originY + dy / view.scale;
       el.style.left = card.x + 'px';
       el.style.top = card.y + 'px';
     };
@@ -1146,6 +1155,9 @@ function wireBodyDrag(card, el, body) {
         edgeTimer = null;
         if (dragging) {
           if (view.x !== viewX0 || view.y !== viewY0) persistView();
+          if (card.x !== originX || card.y !== originY) {
+            record({ type: 'move', cardId: card.id, from: { x: originX, y: originY }, to: { x: card.x, y: card.y } });
+          }
           db.putCard(card);
         } else if (editable && wasSelected && ev.type === 'pointerup') {
           placeCaretAt(editable, ev.clientX, ev.clientY);
@@ -1185,7 +1197,12 @@ function wireCardResize(card, el, handle, opts = {}) {
         el.style.width = card.w + 'px';
         el.style.height = card.h + 'px';
       },
-      onEnd() { db.putCard(card); },
+      onEnd() {
+        if (card.w !== originW || card.h !== originH) {
+          record({ type: 'resize', cardId: card.id, from: { w: originW, h: originH }, to: { w: card.w, h: card.h } });
+        }
+        db.putCard(card);
+      },
     });
   });
 }
@@ -1215,60 +1232,141 @@ function selectCard(card) {
 
 const isEditingField = (node) => !!(node && node.closest && node.closest('[contenteditable], input, textarea, select'));
 
-// A deleted card stays recoverable for a while: it's gone from the board and the database
-// straight away, but its uploaded file is only discarded once the undo window has passed.
-const UNDO_WINDOW_MS = 15000;
-const deletedCards = [];
+// ---------- Undo / redo ----------
+// Adding, deleting, moving and resizing cards can be undone (Cmd/Ctrl+Z, or the arrow
+// buttons in the top bar) and redone (Shift+Cmd+Z or Ctrl+Y). Each board keeps its own
+// history while the page is open. A card taken off the board keeps its uploaded file
+// for a while so it can come back; the file is discarded when that's no longer possible.
+const HISTORY_LIMIT = 100;
+const FILE_KEEP_MS = 10 * 60 * 1000;
+let undoStack = [];
+let redoStack = [];
 
-async function removeCard(card) {
+function updateUndoButtons() {
+  const here = (stack) => !!currentBoard && stack.some((e) => e.boardId === currentBoard.id);
+  els.undoBtn.disabled = !here(undoStack);
+  els.redoBtn.disabled = !here(redoStack);
+}
+
+function forgetEntry(entry) {
+  clearTimeout(entry.fileTimer);
+  if (entry.cardGone) cleanupCardBlobs(entry.card).catch(() => {});
+}
+
+// While a card is off the board because of this entry, keep its file only so long.
+function setGone(entry, gone) {
+  entry.cardGone = gone;
+  clearTimeout(entry.fileTimer);
+  if (gone && entry.card.data && entry.card.data.blobId) {
+    entry.fileTimer = setTimeout(() => {
+      undoStack = undoStack.filter((e) => e !== entry);
+      redoStack = redoStack.filter((e) => e !== entry);
+      forgetEntry(entry);
+      updateUndoButtons();
+    }, FILE_KEEP_MS);
+  }
+}
+
+function record(entry) {
+  if (!currentBoard) return;
+  entry.boardId = currentBoard.id;
+  undoStack.push(entry);
+  if (undoStack.length > HISTORY_LIMIT) forgetEntry(undoStack.shift());
+  redoStack.forEach(forgetEntry);
+  redoStack = [];
+  updateUndoButtons();
+}
+
+function placeCardEl(card) {
+  const el = cardEls.get(card.id);
+  if (!el) return;
+  el.style.left = card.x + 'px';
+  el.style.top = card.y + 'px';
+  el.style.width = card.w + 'px';
+  el.style.height = card.h + 'px';
+}
+
+// Take a card off the board (the database row too), or put it back.
+async function takeCardOff(card) {
   const el = cardEls.get(card.id);
   if (el) el.remove();
   cards.delete(card.id);
   cardEls.delete(card.id);
   if (selectedCardId === card.id) selectedCardId = null;
-
-  const entry = { card, deleting: null, timer: null };
-  entry.timer = setTimeout(() => {
-    const i = deletedCards.indexOf(entry);
-    if (i >= 0) deletedCards.splice(i, 1);
-    cleanupCardBlobs(card).catch(() => {});
-  }, UNDO_WINDOW_MS);
-  deletedCards.push(entry);
-  showToast('Deleted', { label: 'Undo', onClick: undoDelete });
-
-  entry.deleting = db.deleteCard(card.id);
-  try {
-    await entry.deleting;
-  } catch (err) {
-    // The database refused: don't pretend it's gone.
-    clearTimeout(entry.timer);
-    const i = deletedCards.indexOf(entry);
-    if (i >= 0) deletedCards.splice(i, 1);
-    if (currentBoard && card.boardId === currentBoard.id) {
-      cards.set(card.id, card);
-      renderCard(card);
-    }
-    showToast("Couldn't delete that: " + (err.message || err));
-  }
+  await db.deleteCard(card.id);
 }
-
-async function undoDelete() {
-  const entry = deletedCards.pop();
-  if (!entry) return;
-  clearTimeout(entry.timer);
-  const card = entry.card;
-  try {
-    await entry.deleting; // make sure the delete has landed before putting the row back
-  } catch (err) {
-    return;
-  }
+async function putCardBack(card) {
   await db.putCard(card);
-  if (currentBoard && card.boardId === currentBoard.id) {
+  if (currentBoard && card.boardId === currentBoard.id && !cards.has(card.id)) {
     cards.set(card.id, card);
     renderCard(card);
     selectCard(card);
   }
-  showToast('Restored');
+}
+
+// Each kind of change knows how to go back and forward again.
+const CHANGES = {
+  move: {
+    async back(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.from); placeCardEl(c); await db.putCard(c); } },
+    async forward(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.to); placeCardEl(c); await db.putCard(c); } },
+    undone: 'Move undone', redone: 'Moved again',
+  },
+  resize: {
+    async back(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.from); placeCardEl(c); await db.putCard(c); } },
+    async forward(e) { const c = cards.get(e.cardId); if (c) { Object.assign(c, e.to); placeCardEl(c); await db.putCard(c); } },
+    undone: 'Resize undone', redone: 'Resized again',
+  },
+  delete: {
+    async back(e) { await putCardBack(e.card); setGone(e, false); },
+    async forward(e) { const c = cards.get(e.card.id) || e.card; e.card = c; await takeCardOff(c); setGone(e, true); },
+    undone: 'Restored', redone: 'Deleted again',
+  },
+  add: {
+    async back(e) { const c = cards.get(e.card.id) || e.card; e.card = c; await takeCardOff(c); setGone(e, true); },
+    async forward(e) { await putCardBack(e.card); setGone(e, false); },
+    undone: 'Removed', redone: 'Added back',
+  },
+};
+
+let historyBusy = false;
+async function stepHistory(from, to, dir) {
+  if (historyBusy || !currentBoard) return;
+  let i = -1;
+  for (let k = from.length - 1; k >= 0; k--) if (from[k].boardId === currentBoard.id) { i = k; break; }
+  if (i < 0) return;
+  const entry = from.splice(i, 1)[0];
+  historyBusy = true;
+  try {
+    await CHANGES[entry.type][dir === 'undo' ? 'back' : 'forward'](entry);
+    to.push(entry);
+    showToast(CHANGES[entry.type][dir === 'undo' ? 'undone' : 'redone']);
+  } catch (err) {
+    from.splice(i, 0, entry);
+    showToast("Couldn't " + dir + ' that: ' + (err.message || err));
+  } finally {
+    historyBusy = false;
+    updateUndoButtons();
+  }
+}
+const undo = () => stepHistory(undoStack, redoStack, 'undo');
+const redo = () => stepHistory(redoStack, undoStack, 'redo');
+
+async function removeCard(card) {
+  const entry = { type: 'delete', card };
+  try {
+    await takeCardOff(card);
+  } catch (err) {
+    // The database refused: don't pretend it's gone.
+    if (currentBoard && card.boardId === currentBoard.id && !cards.has(card.id)) {
+      cards.set(card.id, card);
+      renderCard(card);
+    }
+    showToast("Couldn't delete that: " + (err.message || err));
+    return;
+  }
+  record(entry);
+  setGone(entry, true);
+  showToast('Deleted', { label: 'Undo', onClick: undo });
 }
 
 document.addEventListener('keydown', (e) => {
@@ -1289,10 +1387,10 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && deletedCards.length) {
-    e.preventDefault();
-    undoDelete();
-  }
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.metaKey))) { e.preventDefault(); redo(); }
 });
 
 // ---------- Pan & zoom ----------
@@ -1348,6 +1446,8 @@ function wireGlobalEvents() {
     persistView();
   }, { passive: false });
 
+  els.undoBtn.addEventListener('click', () => undo());
+  els.redoBtn.addEventListener('click', () => redo());
   els.zoomIn.addEventListener('click', () => zoomBy(1.2));
   els.zoomOut.addEventListener('click', () => zoomBy(1 / 1.2));
   els.zoomReset.addEventListener('click', () => {

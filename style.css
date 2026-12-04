@@ -356,6 +356,8 @@ svg { display: block; }
 #zoom-controls button:hover { background: rgba(255, 255, 255, 0.16); }
 #zoom-controls svg { width: 20px; height: 20px; }
 #zoom-reset { min-width: 56px !important; }
+#zoom-controls button:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.zoom-divider { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.3); margin: 0 8px; }
 
 /* Toolbar */
 #toolbar {
@@ -398,7 +400,9 @@ svg { display: block; }
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: var(--board-bg);
+  background-color: var(--board-bg);
+  background-image: radial-gradient(var(--grid-dot) 1.4px, transparent 1.4px);
+  background-size: 28px 28px;
   cursor: grab;
   /* Dragging the canvas or a card must never start the browser's native text/
      image selection (that's what tinted images grey while panning). Editable
@@ -421,9 +425,7 @@ svg { display: block; }
   width: 12000px;
   height: 12000px;
   transform-origin: 0 0;
-  background-color: var(--board-bg);
-  background-image: radial-gradient(var(--grid-dot) 1.4px, transparent 1.4px);
-  background-size: 28px 28px;
+  overflow: visible;
 }
 
 /* Cards: no banner. A card is just its content in a hairline frame; grab it anywhere that
