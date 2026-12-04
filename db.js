@@ -1,7 +1,7 @@
 // Supabase-backed storage: boards, cards, blobs (files/images/audio/documents).
 // Same `db` interface the app already used for IndexedDB, so app.js and
 // cardTypes.js didn't need to change — only this file talks to the network.
-import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203d';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js?v=20261203e';
 
 // The NARM quiz lives on the same web address (isabeljohansen.github.io) and uses
 // the same Supabase project. Supabase keeps its login in the browser under a key

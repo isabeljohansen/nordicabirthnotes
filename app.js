@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203d';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203d';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203d';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203e';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203e';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203e';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -114,7 +114,8 @@ function confirmClick(button, label, onConfirm) {
 // smaller tiles under their parent and are always shown.
 const collapsed = new Set();
 function saveCollapsed() {}
-const subBoardsOn = () => db.supportsSubBoards();
+// Sub-boards are switched off: every board is a top-level tile of the same size.
+const subBoardsOn = () => false;
 const kidsOf = (id) => boards.filter((b) => b.parentId === id);
 
 // A sub-board only counts if its parent exists and is itself top-level.
