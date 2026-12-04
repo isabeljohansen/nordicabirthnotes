@@ -1,4 +1,5 @@
-import { db, uid } from './db.js?v=20261203i';
+import { db, uid } from './db.js?v=20261203j';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203j';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -76,6 +77,70 @@ const ICONS = {
   video: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 8 6 4-6 4Z"/>'),
   drawing: svg('<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>'),
 };
+
+
+// ---------- Document cards ----------
+
+function fileExt(filename, mimeType) {
+  const m = /\.([a-z0-9]{1,5})$/i.exec(filename || '');
+  if (m) return m[1].toUpperCase();
+  if (mimeType === 'application/pdf') return 'PDF';
+  return 'FILE';
+}
+
+export function prettyFileName(filename) {
+  const base = (filename || 'Untitled').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  return base || 'Untitled';
+}
+
+function docMeta(ext, pages) {
+  return pages ? `${ext} \u00b7 ${pages} page${pages === 1 ? '' : 's'}` : ext;
+}
+
+// The folded-corner shade: the tile color a touch darker.
+function docShade(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.round(v * 0.9));
+  return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+function docBadge(ext, bg, ink, shade) {
+  const label = ext.slice(0, 4);
+  const size = label.length > 3 ? 8.5 : 10;
+  return `<svg width="46" height="56" viewBox="0 0 46 56" aria-hidden="true">
+    <path d="M6 1h24l14 14v36a4 4 0 0 1 -4 4h-34a4 4 0 0 1 -4 -4v-46a4 4 0 0 1 4 -4z" fill="${bg}"/>
+    <path d="M30 1v10a4 4 0 0 0 4 4h10z" fill="${shade}"/>
+    <rect x="0" y="33" width="31" height="15" rx="3" fill="${ink}"/>
+    <text x="15.5" y="44" text-anchor="middle" font-size="${size}" font-weight="500" fill="#fff" font-family="Inter, sans-serif">${label}</text>
+    <path d="M14 21.6l-2.6 -2.5a1.6 1.6 0 0 1 2.6 -2.1a1.6 1.6 0 0 1 2.6 2.1z" fill="none" stroke="${ink}" stroke-width="1.2" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+// Page count: pdf.js (loaded only when needed), with a quick text scan as a fallback.
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+let pdfjsLoad = null;
+async function countPdfPages(blobId) {
+  try {
+    const url = await getBlobUrl(blobId);
+    if (!url) return null;
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    try {
+      pdfjsLoad = pdfjsLoad || import(PDFJS + 'pdf.min.mjs');
+      const pdfjs = await pdfjsLoad;
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+      const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+      const n = doc.numPages;
+      doc.destroy();
+      return n;
+    } catch (e) {
+      const text = new TextDecoder('latin1').decode(bytes);
+      const pages = (text.match(/\/Type\s*\/Page(?![a-z])/g) || []).length;
+      return pages || null;
+    }
+  } catch (e) {
+    return null;
+  }
+}
 
 export const CARD_TYPES = {
   notepad: {
@@ -431,7 +496,7 @@ export const CARD_TYPES = {
 
   document: {
     label: 'Document', icon: ICONS.document,
-    defaultSize: { w: 220, h: 100 },
+    defaultSize: { w: 300, h: 140 },
     createData: () => ({ blobId: null, filename: '', mimeType: '' }),
     render(card, body, ctx) {
       body.innerHTML = '';
@@ -445,17 +510,49 @@ export const CARD_TYPES = {
         }));
         return;
       }
-      const wrap = el('div', 'doc-wrap');
-      const icon = el('div', 'doc-icon');
-      icon.innerHTML = ICONS.document;
-      const name = el('div', 'doc-name', { text: card.data.filename });
+      // Cards made before the redesign were smaller; give them room once.
+      if (card.w < 280 || card.h < 130) ctx.setCardSize(card, Math.max(card.w, 300), Math.max(card.h, 140));
+
+      const ext = fileExt(card.data.filename, card.data.mimeType);
+      const bg = (ctx.boardColor && ctx.boardColor()) || DEFAULT_BOARD_COLOR;
+      const wrap = el('div', 'doc-card');
+      const badge = el('div', 'doc-badge');
+      badge.innerHTML = docBadge(ext, bg, inkFor(bg), docShade(bg));
+
+      const info = el('div', 'doc-info');
+      const title = el('div', 'doc-title', { contenteditable: 'true', spellcheck: 'false' });
+      title.textContent = card.data.title || prettyFileName(card.data.filename);
+      title.setAttribute('data-placeholder', 'Title');
+      const meta = el('div', 'doc-meta', { text: docMeta(ext, card.data.pageCount) });
+      const desc = el('div', 'doc-desc', { contenteditable: 'true' });
+      desc.textContent = card.data.description || '';
+      desc.setAttribute('data-placeholder', 'Add a description\u2026');
+      for (const [field, key] of [[title, 'title'], [desc, 'description']]) {
+        field.addEventListener('input', () => ctx.saveData(card, { [key]: field.textContent.trim() }));
+        field.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); field.blur(); }
+        });
+        field.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\s+/g, ' ');
+          document.execCommand('insertText', false, text);
+        });
+      }
+      title.addEventListener('blur', () => {
+        if (!title.textContent.trim()) {
+          title.textContent = prettyFileName(card.data.filename);
+          ctx.saveData(card, { title: '' });
+        }
+      });
+
+      const actions = el('div', 'doc-actions');
       const openBtn = el('button', 'doc-open', { text: 'Open' });
       openBtn.addEventListener('click', async () => {
         // Open the tab right away, while the click still counts as the user's own:
         // browsers block a tab opened after waiting on the network.
         const win = window.open('', '_blank');
         openBtn.disabled = true;
-        openBtn.textContent = 'Opening…';
+        openBtn.textContent = 'Opening\u2026';
         let url = null;
         try {
           url = (await db.getBlobLink(card.data.blobId)) || (await getBlobUrl(card.data.blobId));
@@ -465,7 +562,7 @@ export const CARD_TYPES = {
         openBtn.disabled = false;
         if (!url) {
           if (win) win.close();
-          openBtn.textContent = 'Couldn’t open';
+          openBtn.textContent = 'Couldn\u2019t open';
           setTimeout(() => { openBtn.textContent = 'Open'; }, 4000);
           return;
         }
@@ -481,8 +578,19 @@ export const CARD_TYPES = {
           a.click();
         }
       });
-      wrap.append(icon, name, openBtn);
+      actions.appendChild(openBtn);
+      info.append(title, meta, desc, actions);
+      wrap.append(badge, info);
       body.appendChild(wrap);
+
+      // Count the pages once and remember it on the card.
+      if (ext === 'PDF' && card.data.pageCount == null) {
+        countPdfPages(card.data.blobId).then((n) => {
+          if (n == null) return;
+          ctx.saveData(card, { pageCount: n });
+          meta.textContent = docMeta(ext, n);
+        });
+      }
     },
   },
 

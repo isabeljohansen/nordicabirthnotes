@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203i';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203i';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203i';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203j';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203j';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203j';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -276,6 +276,10 @@ function openBoardMenu(board, anchorEl, { focusName = false } = {}) {
       swatches.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
       s.classList.add('on');
       renderSidebar();
+      // Document cards on this board take its color.
+      if (currentBoard && currentBoard.id === board.id) {
+        for (const c of cards.values()) if (c.type === 'document') ctx.rerender(c);
+      }
       saveBoardStyle(board);
     });
     swatches.appendChild(s);
@@ -866,6 +870,9 @@ const ctx = {
     if (!el) return;
     const body = el.querySelector('.card-body');
     CARD_TYPES[card.type].render(card, body, ctx);
+  },
+  boardColor() {
+    return currentBoard ? currentBoard.color : null;
   },
   setCardSize(card, w, h) {
     card.w = w;

@@ -54,6 +54,9 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
     in `schema.sql`). Icons are in `icons.js`: Isabel's own drawings first, then Tabler Icons (MIT License).
 - **Cards** — add from the toolbar: Notepad, Comment, Checklist, Link, Table, Color
   swatch, Image, Document, Audio, YouTube/Vimeo Video, and Drawing.
+  - **PDFs and other documents** show as a card with a file icon in the board's color,
+    a title (taken from the file name; click it to rename), the file type and page
+    count, and an optional one-line description you can type in.
   - Cards have no banner. Click one and drag from anywhere that isn't a control
     (a button, field, link, checkbox or the audio player) to move it. On a video or
     drawing, the first click selects it (so you can drag it); once selected, the next
