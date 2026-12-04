@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203k';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203k';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203k';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203l';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203l';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203l';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -32,8 +32,9 @@ let cardEls = new Map(); // id -> DOM element
 let maxZ = 1;
 let view = { x: 0, y: 0, scale: 1 };
 
-const WORLD_SIZE = 6000;
-const WORLD_CENTER = WORLD_SIZE / 2;
+const WORLD_SIZE = 12000;
+const WORLD_CENTER = 3000; // where an empty board starts (existing cards live around here)
+const BOARD_MARGIN = 240; // breathing room kept around the cards, in board units
 
 function defaultView() {
   const rect = els.viewport.getBoundingClientRect();
@@ -44,7 +45,56 @@ function defaultView() {
   };
 }
 
-function applyView() {
+// The board only reaches as far as its cards plus a margin, so scrolling can never
+// leave the cards out of sight. Moving a card toward an edge makes the board bigger.
+function contentBounds() {
+  let b = null;
+  for (const c of cards.values()) {
+    const x1 = c.x + c.w, y1 = c.y + c.h;
+    if (!b) b = { x0: c.x, y0: c.y, x1, y1 };
+    else {
+      b.x0 = Math.min(b.x0, c.x); b.y0 = Math.min(b.y0, c.y);
+      b.x1 = Math.max(b.x1, x1); b.y1 = Math.max(b.y1, y1);
+    }
+  }
+  return b;
+}
+function clampAxis(v, a0, a1, s, size) {
+  // Board bigger than the screen: no gap past its edges. Smaller: it stays fully on screen.
+  const lo = Math.min(size - a1 * s, -a0 * s);
+  const hi = Math.max(size - a1 * s, -a0 * s);
+  return Math.min(hi, Math.max(lo, v));
+}
+function clampView() {
+  const rect = els.viewport.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const s = view.scale;
+  const b = contentBounds();
+  if (!b) {
+    view.x = rect.width / 2 - WORLD_CENTER * s;
+    view.y = rect.height / 2 - WORLD_CENTER * s;
+    return;
+  }
+  view.x = clampAxis(view.x, b.x0 - BOARD_MARGIN, b.x1 + BOARD_MARGIN, s, rect.width);
+  view.y = clampAxis(view.y, b.y0 - BOARD_MARGIN, b.y1 + BOARD_MARGIN, s, rect.height);
+}
+// Centered on the cards at 100%, or zoomed out just enough to show them all.
+function centeredView() {
+  const rect = els.viewport.getBoundingClientRect();
+  const b = contentBounds();
+  const cx = b ? (b.x0 + b.x1) / 2 : WORLD_CENTER;
+  const cy = b ? (b.y0 + b.y1) / 2 : WORLD_CENTER;
+  let scale = 1;
+  if (b) {
+    const pad = 60;
+    scale = Math.min(1, (rect.width - pad * 2) / (b.x1 - b.x0), (rect.height - pad * 2) / (b.y1 - b.y0));
+    scale = Math.max(0.2, scale);
+  }
+  return { x: rect.width / 2 - cx * scale, y: rect.height / 2 - cy * scale, scale };
+}
+
+function applyView({ clamp = true } = {}) {
+  if (clamp) clampView();
   els.world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
   els.zoomLevel.textContent = Math.round(view.scale * 100) + '%';
 }
@@ -635,7 +685,7 @@ async function loadBoard(boardId) {
   cardEls.clear();
   maxZ = 1;
   view = target.view || defaultView();
-  applyView();
+  applyView({ clamp: false });
   renderSidebar();
 
   let boardCards;
@@ -658,6 +708,8 @@ async function loadBoard(boardId) {
   for (const card of cards.values()) {
     renderCard(card);
   }
+  view = target.view ? { ...target.view } : centeredView();
+  applyView();
 }
 
 // ---------- Toolbar ----------
@@ -1041,7 +1093,38 @@ function wireBodyDrag(card, el, body) {
     const startY = e.clientY;
     const originX = card.x;
     const originY = card.y;
+    const viewX0 = view.x;
+    const viewY0 = view.y;
     let dragging = false;
+    let lastEv = null;
+    let edgeTimer = null;
+
+    // Keep the card under the pointer, even while the board scrolls underneath it.
+    const place = () => {
+      const dx = lastEv.clientX - startX - (view.x - viewX0);
+      const dy = lastEv.clientY - startY - (view.y - viewY0);
+      card.x = Math.min(WORLD_SIZE - card.w, Math.max(0, originX + dx / view.scale));
+      card.y = Math.min(WORLD_SIZE - card.h, Math.max(0, originY + dy / view.scale));
+      el.style.left = card.x + 'px';
+      el.style.top = card.y + 'px';
+    };
+    // Dragging a card to the edge of the screen scrolls the board that way, and the
+    // board grows to make room.
+    const edgeScroll = () => {
+      edgeTimer = null;
+      if (!dragging || !lastEv) return;
+      const r = els.viewport.getBoundingClientRect();
+      const EDGE = 50, MAX = 14;
+      const push = (d) => (d < EDGE ? MAX * Math.min(1, (EDGE - d) / EDGE) : 0);
+      const sx = push(lastEv.clientX - r.left) - push(r.right - lastEv.clientX);
+      const sy = push(lastEv.clientY - r.top) - push(r.bottom - lastEv.clientY);
+      if (!sx && !sy) return;
+      view.x += sx;
+      view.y += sy;
+      applyView();
+      place();
+      edgeTimer = requestAnimationFrame(edgeScroll);
+    };
 
     trackDrag(e, body, {
       onMove(ev) {
@@ -1051,13 +1134,15 @@ function wireBodyDrag(card, el, body) {
           if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return;
           dragging = true;
         }
-        card.x = originX + dx / view.scale;
-        card.y = originY + dy / view.scale;
-        el.style.left = card.x + 'px';
-        el.style.top = card.y + 'px';
+        lastEv = ev;
+        place();
+        if (!edgeTimer) edgeTimer = requestAnimationFrame(edgeScroll);
       },
       onEnd(ev) {
+        if (edgeTimer) cancelAnimationFrame(edgeTimer);
+        edgeTimer = null;
         if (dragging) {
+          if (view.x !== viewX0 || view.y !== viewY0) persistView();
           db.putCard(card);
         } else if (editable && wasSelected && ev.type === 'pointerup') {
           placeCaretAt(editable, ev.clientX, ev.clientY);
@@ -1263,10 +1348,11 @@ function wireGlobalEvents() {
   els.zoomIn.addEventListener('click', () => zoomBy(1.2));
   els.zoomOut.addEventListener('click', () => zoomBy(1 / 1.2));
   els.zoomReset.addEventListener('click', () => {
-    view = defaultView();
+    view = centeredView();
     applyView();
     persistView();
   });
+  window.addEventListener('resize', () => applyView());
 
   // Drag files in from Finder, another app, or a browser tab and drop them onto the board.
   els.viewport.addEventListener('dragover', (e) => {
