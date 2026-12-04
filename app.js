@@ -1,5 +1,5 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203b';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203b';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203c';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203c';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 

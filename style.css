@@ -429,7 +429,8 @@ svg { display: block; }
   overflow: visible;
   min-width: 100px;
   min-height: 60px;
-  cursor: grab;
+  /* Arrow over cards; the open hand is only for the empty board (panning). */
+  cursor: default;
 }
 .card:active { cursor: grabbing; }
 .card.selected {
@@ -500,7 +501,7 @@ svg { display: block; }
   position: absolute;
   inset: 0;
   z-index: 2;
-  cursor: grab;
+  cursor: default;
 }
 .card.selected .drag-shield { display: none; }
 .card-video .card-body { padding: 0; }
