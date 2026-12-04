@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261203l';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203l';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203l';
+import { db, auth, uid, onSaveError } from './db.js?v=20261203m';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261203m';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261203m';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 
@@ -34,7 +34,10 @@ let view = { x: 0, y: 0, scale: 1 };
 
 const WORLD_SIZE = 12000;
 const WORLD_CENTER = 3000; // where an empty board starts (existing cards live around here)
-const BOARD_MARGIN = 240; // breathing room kept around the cards, in board units
+// Breathing room kept around the cards, in board units: a little above and to the
+// left, more to the right and below (where new things usually go).
+const MARGIN_START = 40;
+const MARGIN_END = 240;
 
 function defaultView() {
   const rect = els.viewport.getBoundingClientRect();
@@ -75,8 +78,8 @@ function clampView() {
     view.y = rect.height / 2 - WORLD_CENTER * s;
     return;
   }
-  view.x = clampAxis(view.x, b.x0 - BOARD_MARGIN, b.x1 + BOARD_MARGIN, s, rect.width);
-  view.y = clampAxis(view.y, b.y0 - BOARD_MARGIN, b.y1 + BOARD_MARGIN, s, rect.height);
+  view.x = clampAxis(view.x, b.x0 - MARGIN_START, b.x1 + MARGIN_END, s, rect.width);
+  view.y = clampAxis(view.y, b.y0 - MARGIN_START, b.y1 + MARGIN_END, s, rect.height);
 }
 // Centered on the cards at 100%, or zoomed out just enough to show them all.
 function centeredView() {
