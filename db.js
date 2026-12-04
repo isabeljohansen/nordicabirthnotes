@@ -1,11 +1,35 @@
 // Supabase-backed storage: boards, cards, blobs (files/images/audio/documents).
 // Same `db` interface the app already used for IndexedDB, so app.js and
 // cardTypes.js didn't need to change — only this file talks to the network.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, BOARD_OWNER_EMAIL } from './config.js';
 
-const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// The NARM quiz lives on the same web address (isabeljohansen.github.io) and uses
+// the same Supabase project. Supabase keeps its login in the browser under a key
+// named after the project, so by default both apps shared ONE login: signing into
+// the quiz silently switched the board to that account. A board-only storage key
+// keeps the two logins apart.
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { storageKey: 'nordica-board-auth', persistSession: true, autoRefreshToken: true },
+});
 
 const BLOBS_BUCKET = 'blobs';
+
+// Files uploaded before December 2026 sit in older folders (from logins that were
+// later replaced). The owner can read the whole bucket, so look there too.
+const LEGACY_BLOB_FOLDERS = ['c445aac3-d0ed-43a6-978c-7025f409f31e', '53a4c8b0-ab0e-4821-bc38-c104c994c511'];
+
+// Called whenever a save to the database fails, so the app can say so instead of
+// letting the change quietly disappear on the next visit.
+let saveErrorHandler = null;
+export function onSaveError(fn) {
+  saveErrorHandler = fn;
+}
+function reportSaveError(error) {
+  console.error('Save failed:', error);
+  if (saveErrorHandler) saveErrorHandler(error);
+}
+
+const isOwner = (user) => !!user && (user.email || '').toLowerCase() === BOARD_OWNER_EMAIL.toLowerCase();
 
 // Sub-boards need a `parent_id` column on the boards table (one SQL line; see schema.sql).
 // The column is only written when it's known to exist, so an un-updated database keeps
@@ -75,8 +99,16 @@ function saveLatest(table, id, toRow) {
   q.chain = q.chain.catch(() => {}).then(async () => {
     q.pending = false;
     if (q.cancelled) return;
-    const { error } = await client.from(table).upsert(toRow());
-    check(error);
+    let error;
+    try {
+      ({ error } = await client.from(table).upsert(toRow()));
+    } catch (networkError) {
+      error = networkError;
+    }
+    if (error) {
+      reportSaveError(error);
+      throw error;
+    }
   });
   return q.chain;
 }
@@ -124,25 +156,36 @@ export const db = {
     await deleteRow('cards', id);
   },
 
-  // Blobs (files) — stored in Supabase Storage under <userId>/<blobId>, a
-  // private bucket only your own account can read or write (enforced by
-  // storage policies, not just app-level checks).
+  // Blobs (files) — new uploads go to Supabase Storage under <userId>/<blobId>, in
+  // a private bucket only the board owner can read or write (enforced by storage
+  // policies, not just app-level checks).
   async putBlob(id, blob, meta = {}) {
     const uidPrefix = await currentUserId();
-    const { error } = await client.storage
-      .from(BLOBS_BUCKET)
-      .upload(`${uidPrefix}/${id}`, blob, { contentType: meta.mimeType || blob.type || 'application/octet-stream', upsert: true });
-    check(error);
+    let error;
+    try {
+      ({ error } = await client.storage
+        .from(BLOBS_BUCKET)
+        .upload(`${uidPrefix}/${id}`, blob, { contentType: meta.mimeType || blob.type || 'application/octet-stream', upsert: true }));
+    } catch (networkError) {
+      error = networkError;
+    }
+    if (error) {
+      reportSaveError(error);
+      throw error;
+    }
   },
   async getBlob(id) {
     const uidPrefix = await currentUserId();
-    const { data, error } = await client.storage.from(BLOBS_BUCKET).download(`${uidPrefix}/${id}`);
-    if (error) return null;
-    return { id, blob: data };
+    for (const folder of [uidPrefix, ...LEGACY_BLOB_FOLDERS]) {
+      const { data, error } = await client.storage.from(BLOBS_BUCKET).download(`${folder}/${id}`);
+      if (!error && data) return { id, blob: data };
+    }
+    return null;
   },
   async deleteBlob(id) {
     const uidPrefix = await currentUserId();
-    const { error } = await client.storage.from(BLOBS_BUCKET).remove([`${uidPrefix}/${id}`]);
+    const paths = [uidPrefix, ...LEGACY_BLOB_FOLDERS].map((folder) => `${folder}/${id}`);
+    const { error } = await client.storage.from(BLOBS_BUCKET).remove(paths);
     check(error);
   },
 };
@@ -151,11 +194,21 @@ export const auth = {
   async getSession() {
     const { data, error } = await client.auth.getSession();
     check(error);
+    if (data.session && !isOwner(data.session.user)) {
+      await client.auth.signOut();
+      return null;
+    }
     return data.session;
   },
   async signIn(email, password) {
-    const { error } = await client.auth.signInWithPassword({ email, password });
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
     check(error);
+    if (!isOwner(data.user)) {
+      await client.auth.signOut();
+      const notOwner = new Error('This board is private.');
+      notOwner.code = 'not_owner';
+      throw notOwner;
+    }
   },
   async signOut() {
     await client.auth.signOut();

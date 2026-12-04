@@ -1,4 +1,4 @@
-import { db, auth, uid } from './db.js';
+import { db, auth, uid, onSaveError } from './db.js';
 import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
@@ -1230,12 +1230,24 @@ els.loginForm.addEventListener('submit', async (e) => {
     els.loginPassword.value = '';
     showApp();
   } catch (err) {
-    els.loginError.textContent = 'Wrong email or password.';
+    els.loginError.textContent =
+      err && err.code === 'not_owner' ? 'This board is private. Use the board’s own login.' : 'Wrong email or password.';
   } finally {
     submitBtn.disabled = false;
   }
 });
 
+// A failed save used to be silent: the change stayed on screen but was gone on the
+// next visit. Now it says so, and a stuck save never passes unnoticed.
+onSaveError((err) => {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  showToast(
+    offline
+      ? 'You’re offline, so your last change didn’t save. Reconnect and make the change again.'
+      : 'Your last change didn’t save (' + (err && err.message ? err.message : 'unknown error') + '). Try again or reload.',
+    { label: 'Reload', onClick: () => location.reload() }
+  );
+});
 els.logoutBtn.addEventListener('click', async () => {
   await auth.signOut();
   location.reload();

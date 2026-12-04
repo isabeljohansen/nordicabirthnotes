@@ -84,6 +84,12 @@ to these files always show up on refresh instead of a stale copy.) Or double-cli
   pinch) to zoom. Use the +/− controls or "Reset" in the header too.
 - **Storage** — your boards, cards, and uploaded files live in Supabase, gated by
   Row Level Security so only your logged-in account can ever read or write them.
+- **Shared with the NARM quiz** — the quiz uses the same Supabase project and the
+  same web address. The board keeps its own login (separate from the quiz's), and
+  only `BOARD_OWNER_EMAIL` in `config.js` can open it; the database enforces the
+  same email (the "Board owner only" block at the end of `schema.sql`).
+- **Failed saves** — if a change can't be saved, a message appears at the bottom
+  of the screen instead of the change quietly disappearing.
 
 ## Note on the free tier
 

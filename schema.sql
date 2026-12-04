@@ -69,3 +69,42 @@ create policy "owner can manage own files" on storage.objects
 
 alter table boards add column if not exists parent_id uuid references boards(id) on delete set null;
 create index if not exists boards_parent_id_idx on boards(parent_id);
+
+-- ---------- Board owner only (added Dec 2026; safe to re-run) ----------
+-- This project is shared with the NARM quiz, whose sign-up form lets anyone create
+-- a login. These policies limit the board's tables and files to one login. Change
+-- the email here (and BOARD_OWNER_EMAIL in config.js) if the board's login changes.
+
+create or replace function public.is_board_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from auth.users
+    where id = auth.uid() and lower(email) = 'nordicabirth@gmail.com'
+  );
+$$;
+revoke all on function public.is_board_owner() from public;
+grant execute on function public.is_board_owner() to authenticated;
+
+drop policy if exists "owner can manage boards" on boards;
+create policy "owner can manage boards" on boards
+  for all to authenticated
+  using (auth.uid() = owner_id and public.is_board_owner())
+  with check (auth.uid() = owner_id and public.is_board_owner());
+
+drop policy if exists "owner can manage cards" on cards;
+create policy "owner can manage cards" on cards
+  for all to authenticated
+  using (auth.uid() = owner_id and public.is_board_owner())
+  with check (auth.uid() = owner_id and public.is_board_owner());
+
+drop policy if exists "owner can manage own files" on storage.objects;
+drop policy if exists "board owner manages files" on storage.objects;
+create policy "board owner manages files" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'blobs' and public.is_board_owner())
+  with check (bucket_id = 'blobs' and public.is_board_owner());
