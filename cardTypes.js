@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261207a';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261207a';
+import { db, uid } from './db.js?v=20261207b';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261207b';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -517,9 +517,14 @@ export const CARD_TYPES = {
         card.data.tall = true; // set first, so the one save below carries it
         ctx.setCardSize(card, 120, 180);
       }
-      // Just the color, filling the card. Double-click it to pick another color.
-      const fill = el('div', 'swatch-fill', { title: 'Double-click to change the color' });
-      const picker = el('input', 'swatch-picker', { type: 'color', tabindex: '-1' });
+      // Just the color, filling the card. To change it: the small paint button that shows
+      // on hover/selection (a real color input, so it works in every browser), or
+      // double-click the swatch.
+      const fill = el('div', 'swatch-fill');
+      const colorBtn = el('label', 'swatch-color-btn', { title: 'Change color' });
+      colorBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 0 1 0 -18c4.97 0 9 3.582 9 8c0 1.06 -.474 2.078 -1.318 2.828c-.844 .75 -1.989 1.172 -3.182 1.172h-2.5a2 2 0 0 0 -1 3.75a1.3 1.3 0 0 1 -1 2.25"/><circle cx="7.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/><circle cx="16.5" cy="10.5" r=".6" fill="currentColor"/></svg>';
+      const picker = el('input', 'swatch-picker', { type: 'color', 'aria-label': 'Change color' });
+      colorBtn.appendChild(picker);
       const label = el('div', 'swatch-label', { contenteditable: 'true', spellcheck: 'false' });
       const paint = (color) => {
         fill.style.background = color;
@@ -532,8 +537,10 @@ export const CARD_TYPES = {
         paint(picker.value);
         ctx.saveData(card, { color: picker.value });
       });
-      fill.addEventListener('dblclick', (e) => {
-        if (e.target === label) return;
+      // Listen on the card body: while a card is pressed the body holds the pointer, so
+      // the double-click arrives there rather than on the color itself.
+      body.addEventListener('dblclick', (e) => {
+        if (e.target === label || e.target === picker) return;
         try { picker.showPicker(); } catch { picker.click(); }
       });
       // A name (or the color's code) shows only on hover or when selected.
@@ -542,7 +549,7 @@ export const CARD_TYPES = {
       label.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); label.blur(); }
       });
-      fill.append(label, picker);
+      fill.append(label, colorBtn);
       body.appendChild(fill);
     },
   },

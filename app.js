@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261207a';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261207a';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261207a';
+import { db, auth, uid, onSaveError } from './db.js?v=20261207b';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261207b';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261207b';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

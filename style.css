@@ -683,7 +683,28 @@ svg { display: block; }
 .card-swatch.selected { box-shadow: none; outline: 1.5px solid var(--accent-deep); outline-offset: 3px; }
 .card-swatch .card-body { padding: 0; overflow: hidden; border-radius: 3px; }
 .swatch-fill { position: absolute; inset: 0; border-radius: 3px; }
-.swatch-picker { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.swatch-color-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--topbar);
+  box-shadow: 0 1px 3px rgba(11, 31, 63, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+/* The real color input covers the button, invisible, so a click opens the picker natively. */
+.swatch-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; margin: 0; }
+.card-swatch:hover .swatch-color-btn,
+.card-swatch.selected .swatch-color-btn { opacity: 1; }
+#world.multi-select .card-swatch .swatch-color-btn { display: none; }
 .swatch-label {
   position: absolute;
   left: 9px;
