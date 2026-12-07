@@ -678,14 +678,27 @@ svg { display: block; }
 .table-cell { padding: 5px 7px; outline: none; font-size: 12.5px; min-width: 40px; }
 .table-controls { display: flex; gap: 5px; }
 
-/* Swatch */
-.swatch-wrap { display: flex; flex-direction: column; align-items: center; gap: 7px; height: 100%; justify-content: center; }
-.swatch-box {
-  width: 66px; height: 66px; border-radius: 50%; position: relative; box-shadow: inset 0 0 0 1px rgba(11, 31, 63, 0.18);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
+/* Swatch: just the color, a tall rectangle with no frame */
+.card-swatch { background: transparent; border: none; box-shadow: none; border-radius: 3px; min-width: 30px; min-height: 30px; }
+.card-swatch.selected { box-shadow: none; outline: 1.5px solid var(--accent-deep); outline-offset: 3px; }
+.card-swatch .card-body { padding: 0; overflow: hidden; border-radius: 3px; }
+.swatch-fill { position: absolute; inset: 0; border-radius: 3px; }
+.swatch-picker { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.swatch-label {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
-.swatch-picker { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
-.swatch-label { font-size: 11.5px; outline: none; text-align: center; color: var(--ink-soft); }
+.swatch-label:empty::before { content: attr(data-placeholder); }
+.card-swatch:hover .swatch-label,
+.card-swatch.selected .swatch-label,
+.swatch-label:focus { opacity: 1; }
 
 /* Image / document / audio */
 .file-picker {

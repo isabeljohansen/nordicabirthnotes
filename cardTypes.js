@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261203q';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261203q';
+import { db, uid } from './db.js?v=20261207a';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261207a';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -140,6 +140,13 @@ async function countPdfPages(blobId) {
   } catch (e) {
     return null;
   }
+}
+
+// Light colors get dark text on top, dark colors get white.
+function isLightColor(hex) {
+  const n = parseInt((hex || '#000000').slice(1), 16);
+  const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 165;
 }
 
 // ---------- Link cards ----------
@@ -501,25 +508,42 @@ export const CARD_TYPES = {
 
   swatch: {
     label: 'Color', icon: ICONS.swatch,
-    defaultSize: { w: 140, h: 140 },
-    createData: () => ({ color: '#c9a9e0', label: '' }),
+    defaultSize: { w: 120, h: 180 },
+    createData: () => ({ color: '#c9a9e0', label: '', tall: true }),
     render(card, body, ctx) {
       body.innerHTML = '';
-      const wrap = el('div', 'swatch-wrap');
-      const box = el('div', 'swatch-box');
-      box.style.background = card.data.color;
-      const picker = el('input', 'swatch-picker', { type: 'color' });
+      // Swatches used to be square cards with a circle inside; make older ones tall once.
+      if (!card.data.tall) {
+        card.data.tall = true; // set first, so the one save below carries it
+        ctx.setCardSize(card, 120, 180);
+      }
+      // Just the color, filling the card. Double-click it to pick another color.
+      const fill = el('div', 'swatch-fill', { title: 'Double-click to change the color' });
+      const picker = el('input', 'swatch-picker', { type: 'color', tabindex: '-1' });
+      const label = el('div', 'swatch-label', { contenteditable: 'true', spellcheck: 'false' });
+      const paint = (color) => {
+        fill.style.background = color;
+        label.style.color = isLightColor(color) ? 'rgba(11, 31, 63, 0.72)' : 'rgba(255, 255, 255, 0.9)';
+        label.setAttribute('data-placeholder', color);
+      };
+      paint(card.data.color);
       picker.value = card.data.color;
       picker.addEventListener('input', () => {
-        box.style.background = picker.value;
-        ctx.saveData(card, { color: picker.value, label: card.data.label });
+        paint(picker.value);
+        ctx.saveData(card, { color: picker.value });
       });
-      const label = el('div', 'swatch-label', { contenteditable: 'true' });
-      label.innerText = card.data.label || card.data.color;
-      label.addEventListener('input', () => ctx.saveData(card, { color: card.data.color, label: label.innerText }));
-      box.appendChild(picker);
-      wrap.append(box, label);
-      body.appendChild(wrap);
+      fill.addEventListener('dblclick', (e) => {
+        if (e.target === label) return;
+        try { picker.showPicker(); } catch { picker.click(); }
+      });
+      // A name (or the color's code) shows only on hover or when selected.
+      label.textContent = card.data.label || '';
+      label.addEventListener('input', () => ctx.saveData(card, { label: label.textContent.trim() }));
+      label.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); label.blur(); }
+      });
+      fill.append(label, picker);
+      body.appendChild(fill);
     },
   },
 
