@@ -1,5 +1,5 @@
-import { db, uid } from './db.js?v=20261207b';
-import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261207b';
+import { db, uid } from './db.js?v=20261207c';
+import { DEFAULT_BOARD_COLOR, inkFor } from './icons.js?v=20261207c';
 
 // Cache of blobId -> objectURL so we don't recreate them on every render.
 const objectUrlCache = new Map();
@@ -508,8 +508,9 @@ export const CARD_TYPES = {
 
   swatch: {
     label: 'Color', icon: ICONS.swatch,
-    defaultSize: { w: 120, h: 180 },
-    createData: () => ({ color: '#c9a9e0', label: '', tall: true }),
+    defaultSize: { w: 76, h: 180 },
+    minSize: { w: 20, h: 30 },
+    createData: () => ({ color: '#adcae1', label: '', tall: true }),
     render(card, body, ctx) {
       body.innerHTML = '';
       // Swatches used to be square cards with a circle inside; make older ones tall once.

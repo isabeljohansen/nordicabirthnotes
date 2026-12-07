@@ -1,6 +1,6 @@
-import { db, auth, uid, onSaveError } from './db.js?v=20261207b';
-import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261207b';
-import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261207b';
+import { db, auth, uid, onSaveError } from './db.js?v=20261207c';
+import { CARD_TYPES, revokeBlobUrl, primeBlobUrl, parseVideoUrl } from './cardTypes.js?v=20261207c';
+import { BOARD_ICONS, BOARD_COLORS, DEFAULT_BOARD_COLOR, DEFAULT_BOARD_ICON, inkFor, boardIconSvg } from './icons.js?v=20261207c';
 
 const LAST_BOARD_KEY = 'midwife-board:lastBoardId';
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1152,6 +1152,12 @@ function renderCard(card) {
 
   el.appendChild(body);
   if (resizeHandle) el.appendChild(resizeHandle);
+  // Swatches also get a handle on their right edge that changes only the width.
+  const widthHandle = card.type === 'swatch' ? document.createElement('div') : null;
+  if (widthHandle) {
+    widthHandle.className = 'resize-edge-x';
+    el.appendChild(widthHandle);
+  }
   el.appendChild(trash);
   els.world.appendChild(el);
   cardEls.set(card.id, el);
@@ -1159,6 +1165,7 @@ function renderCard(card) {
   def.render(card, body, ctx);
 
   if (resizeHandle) wireCardResize(card, el, resizeHandle, { lockAspect: card.type === 'image' });
+  if (widthHandle) wireCardResize(card, el, widthHandle, { axis: 'x' });
   wireBodyDrag(card, el, body);
 
   // Any press on the card (capture phase, so nothing inside can swallow it) selects it,
@@ -1380,8 +1387,9 @@ function wireCardResize(card, el, handle, opts = {}) {
           card.w = Math.max(30, originW + t * ratio);
           card.h = card.w / ratio;
         } else {
-          card.w = Math.max(100, originW + dx);
-          card.h = Math.max(60, originH + dy);
+          const min = CARD_TYPES[card.type].minSize || { w: 100, h: 60 };
+          if (opts.axis !== 'y') card.w = Math.max(min.w, originW + dx);
+          if (opts.axis !== 'x') card.h = Math.max(min.h, originH + dy);
         }
         el.style.width = card.w + 'px';
         el.style.height = card.h + 'px';
